@@ -1704,7 +1704,7 @@ try {
              _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
              _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
              flushErase, _pushEraseBatch: (s) => _eraseBatch.push(s), _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
-             exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt,
+             exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
              _onBtnInstall, _getInstallPrompt: () => _installPrompt, _setInstallPrompt: (v) => { _installPrompt = v; },
              _onSwUpdate, _ctxMenuKeyNav,
              _getPasteCount: () => _pasteCount, _resetPasteClipboard: () => { _lastClipboard = null; },
@@ -1732,7 +1732,7 @@ try {
           _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
           _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, zoomAt, reverseConn, unbindSelection,
           flushErase, _pushEraseBatch, _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
-          exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt,
+          exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
           _onBtnInstall, _getInstallPrompt, _setInstallPrompt,
           _onSwUpdate, _ctxMenuKeyNav,
           _getPasteCount, _resetPasteClipboard,
@@ -1759,6 +1759,27 @@ try {
   Store.redo();
   assert.strictEqual(state.shapes.length, 1);
   console.log('  ✓ add op is reversible (add→undo→redo round trip)');
+
+  // ADR-0787: wholesale replacement must never admit duplicate shape ids. byId
+  // is a last-write-wins Map while del resolves the FIRST array index, so a dup
+  // id makes deleting the indexed shape erase the other one instead.
+  state.shapes.length=0;_invalidateGrid();state.history.length=0;state.histIdx=-1;state.wclock={};
+  const dupA=Shape.make('rect',{x:0,y:0,w:10,h:10}),dupB=Shape.make('rect',{x:30,y:0,w:10,h:10});
+  dupA.id='dup-fixed';dupB.id='dup-fixed';
+  _rs([dupA,dupB]);
+  assert.strictEqual(new Set(state.shapes.map(s=>s.id)).size,2,'wholesale swap unique-ifies duplicate ids');
+  assert.strictEqual(state.shapes[0].id,'dup-fixed','first occurrence keeps its id');
+  assert.notStrictEqual(state.shapes[1].id,'dup-fixed','later duplicate gets a fresh id');
+  const victim=byId(state.shapes[1].id);
+  Store.commit({op:'del',shapes:[JSON.parse(JSON.stringify(victim))]});
+  assert.strictEqual(state.shapes.length,1,'del removes exactly one shape');
+  assert.strictEqual(state.shapes[0],dupA,'del removes the byId-resolved shape, not its former duplicate');
+  const uniqA=Shape.make('rect',{x:0,y:30,w:10,h:10}),uniqB=Shape.make('rect',{x:30,y:30,w:10,h:10});
+  const uniqIds=[uniqA.id,uniqB.id];
+  _rs([uniqA,uniqB]);
+  assert.deepStrictEqual(state.shapes.map(s=>s.id),uniqIds,'already-unique wholesale data keeps every id unchanged');
+  console.log('  ✓ _rs unique-ifies duplicate ids without touching normal ids (ADR-0787)');
+  _rs([sh]);state.history.length=0;state.histIdx=-1;state.wclock={};
 
   // Store.move reversibility
   const before = JSON.parse(JSON.stringify(state.shapes[0]));
@@ -14206,7 +14227,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1791; // prev 1787 + 4 ADR-0786 drop-restore asserts
+  pass += 1798; // prev 1787 + 4 ADR-0786 drop-restore asserts + 7 ADR-0787 _rs uniqueness asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
