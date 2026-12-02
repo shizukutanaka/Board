@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 552 * 1024;   // ADR-0786: embed-scene (PNG tEXt + SVG metadata + restore paths) needs ~5KB (was 547KB per ADR-0785) — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 553 * 1024;   // ADR-0789: remote pageAdd empty-id gate + its comment needs ~0.2KB (was 552KB per ADR-0786) — ceiling remains a runaway-growth guard, not a hard budget
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (552KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (553KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -5057,6 +5057,20 @@ try {
         assert.ok(landed&&landed.pg==='pB','member pg forced to op.id (ADR-0708)');
         state.pages=null;state.curPg=null;state.shapes=[];
         console.log('  ✓ pageAdd member pg normalization (2 asserts)');
+      }
+      // ADR-0789: a remote pageAdd with an empty id passed _idOK ('' is a
+      // string of length 0, so <=64 holds) and minted a page no switchPage or
+      // pageDel could address, filing members under pg=''. The wire gate now
+      // holds page ids to the ADR-0473 non-empty standard (cf. group gid).
+      {
+        state.pages=[{id:'pA',name:'A',nts:0}];state.curPg='pA';state.shapes=[];
+        Store.applyRemote({op:'pageAdd',id:'',name:'Empty',clock:{peer:'zz',seq:36,ts:7}});
+        assert.ok(!_pgById(''),'empty-id pageAdd mints no page (ADR-0789)');
+        assert.strictEqual(state.pages.length,1,'page set untouched by empty-id pageAdd (ADR-0789)');
+        Store.applyRemote({op:'pageAdd',id:'pB',name:'B',clock:{peer:'zz',seq:37,ts:7}});
+        assert.ok(_pgById('pB'),'well-formed pageAdd still lands (ADR-0789)');
+        state.pages=null;state.curPg=null;state.shapes=[];state._lastTs=0;
+        console.log('  ✓ remote pageAdd empty-id rejected (3 asserts)');
       }
       // ADR-0712: undo of upd/style on a shape locked since the forward skips the
       // restore — matching the peers' remote-apply skip on our undo-wire op (the
@@ -14254,7 +14268,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1809; // prev 1798 + 11 ADR-0788 _pgAdopt uniqueness asserts
+  pass += 1812; // prev 1809 + 3 ADR-0789 remote pageAdd empty-id asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
