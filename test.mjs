@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 553 * 1024;   // ADR-0788: page-id unique-ify at _pgAdopt needs ~0.4KB (was 552KB per ADR-0786) — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 552 * 1024;   // ADR-0786: embed-scene (PNG tEXt + SVG metadata + restore paths) needs ~5KB (was 547KB per ADR-0785) — ceiling remains a runaway-growth guard, not a hard budget
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
