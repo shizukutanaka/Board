@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 552 * 1024;   // ADR-0786: embed-scene (PNG tEXt + SVG metadata + restore paths) needs ~5KB (was 547KB per ADR-0785) — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 553 * 1024;   // ADR-0788: page-id unique-ify at _pgAdopt needs ~0.4KB (was 552KB per ADR-0786) — ceiling remains a runaway-growth guard, not a hard budget
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -1779,6 +1779,33 @@ try {
   _rs([uniqA,uniqB]);
   assert.deepStrictEqual(state.shapes.map(s=>s.id),uniqIds,'already-unique wholesale data keeps every id unchanged');
   console.log('  ✓ _rs unique-ifies duplicate ids without touching normal ids (ADR-0787)');
+
+  // ADR-0788: page-set intake has the same duplicate-id hazard as shapes —
+  // _pgById always finds the first page, while pageDel erases members by id.
+  state.pages=null;state.curPg=null;
+  _pgAdopt([
+    {id:'pg-dup-fixed',name:'First',nts:1},
+    {id:'pg-dup-fixed',name:'Second',nts:2,ntp:'tpl'},
+  ],'pg-dup-fixed');
+  assert.strictEqual(new Set(state.pages.map(p=>p.id)).size,2,'page adopt unique-ifies duplicate ids');
+  assert.strictEqual(state.pages[0].id,'pg-dup-fixed','first page occurrence keeps its id');
+  assert.notStrictEqual(state.pages[1].id,'pg-dup-fixed','later duplicate page gets a fresh id');
+  assert.deepStrictEqual(state.pages.map(p=>[p.name,p.nts,p.ntp]),[['First',1,undefined],['Second',2,'tpl']],'page order and payload survive unique-ification');
+  const dupPg2=state.pages[1].id;
+  assert.strictEqual(_pgById(dupPg2),state.pages[1],'_pgById resolves the second page distinctly');
+  switchPage(dupPg2);
+  assert.strictEqual(state.curPg,dupPg2,'switchPage reaches the formerly duplicate second page');
+
+  _pgAdopt([{id:'',name:'Empty',nts:0}],null);
+  assert.notStrictEqual(state.pages[0].id,'','empty page id gets a fresh id');
+  assert.ok(state.pages[0].id,'fresh page id is non-empty');
+  assert.strictEqual(state.curPg,state.pages[0].id,'curPg fallback uses the unique page id');
+
+  _pgAdopt([{id:'pg-a',name:'A',nts:0},{id:'pg-b',name:'B',nts:0}],'pg-b');
+  assert.deepStrictEqual(state.pages.map(p=>p.id),['pg-a','pg-b'],'already-unique page data keeps every id unchanged');
+  assert.strictEqual(state.curPg,'pg-b','curPg still honors the requested unique page');
+  state.pages=null;state.curPg=null;
+  console.log('  ✓ _pgAdopt unique-ifies duplicate/empty ids without touching normal ids (ADR-0788)');
   _rs([sh]);state.history.length=0;state.histIdx=-1;state.wclock={};
 
   // Store.move reversibility
@@ -14227,7 +14254,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1798; // prev 1787 + 4 ADR-0786 drop-restore asserts + 7 ADR-0787 _rs uniqueness asserts
+  pass += 1809; // prev 1798 + 11 ADR-0788 _pgAdopt uniqueness asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
