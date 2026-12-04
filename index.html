@@ -1369,7 +1369,7 @@ function _cleanVal(v,depth){
 const _TYPES=_sT(['rect','ellipse','diamond','pen','line','arrow','text','sticky','image','frame']);   // ADR-0387
 const _ptsOK=a=>_iA(a)&&a.every(p=>_iA(p)&&_ln(p)>=2&&p.every(n=>_iN(n)&&_fin(n)));   // ADR-0436: shared pen-pts tuple check
 function validShape(s){
-  if(!s||!_iO(s)||!_iS(s.id)||_ln(s.id)>64||!_TYPES.has(s.type)||!_iN(s.z))return false;   // ADR-0387/0388: non-string/huge id — byId misses, Map keys diverge
+  if(!s||!_iO(s)||!_iS(s.id)||!s.id||_ln(s.id)>64||!_TYPES.has(s.type)||!_iN(s.z))return false;   // ADR-0387/0388: empty/non-string/huge id — byId misses, Map keys diverge
   if(!validPatch(s))return false;                  // no NaN/Inf coords, no pollution keys
   if(_pn(s))return _ptsOK(s.pts)&&_ln(s.pts)>0;
   return true;
