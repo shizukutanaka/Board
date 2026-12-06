@@ -7761,6 +7761,7 @@ function importBoardText(txt,wp){
   let data=null;
   try{data=_JP(txt)}catch(_){return false}
   if(!data||!_iA(data.shapes))return false;
+  if(_ln(data.shapes)>SHARE_MAX_SHAPES)return false;
   const shapes=data.shapes.filter(validShape);
   if(!_ln(shapes))return false;
   wp=wp||_midV()
@@ -7796,6 +7797,7 @@ function importBoard(file){
       // ADR-0043: content beats extension — an .ex
       // different suffix still routes to the excalidraw importer.
       if(d&&d.type==='excalidraw'){importExcText(r.result);return}
+      if(_iA(d.shapes)&&_ln(d.shapes)>SHARE_MAX_SHAPES){_eT(_IB);return}
       const shapes=(d.shapes||[]).filter(validShape);
       if(!_ln(shapes)){_wT(_EM);return}
       // Atomic whole-board swap (mirrors importFro

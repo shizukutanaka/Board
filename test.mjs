@@ -795,6 +795,9 @@ const checks = [
   ['share payload ceilings defined', html.includes('SHARE_MAX_BYTES') && html.includes('SHARE_MAX_SHAPES')],
   ['decompressed payload byte cap before parse', html.includes('_ln(json)>SHARE_MAX_BYTES')],
   ['shape count cap on imported payload', html.includes('_ln(data.shapes)>SHARE_MAX_SHAPES')],
+  ['board file/text intake caps run before validation/placement (strict >, so exactly-at-limit imports pass)',
+    html.includes('if(_ln(data.shapes)>SHARE_MAX_SHAPES)return false;\n  const shapes=data.shapes.filter(validShape);') &&
+    html.includes('if(_iA(d.shapes)&&_ln(d.shapes)>SHARE_MAX_SHAPES){_eT(_IB);return}\n      const shapes=(d.shapes||[]).filter(validShape);')],
   // v1.7.98: ADR-0040 share URL length warning + export-failure feedback
   ['share URL length warn threshold defined', html.includes('SHARE_URL_WARN')],
   ['long-URL warning element exists', html.includes('id="shareWarnLong"')],
@@ -1711,7 +1714,7 @@ try {
              endRectLike, endLineLike, endSelect, I18N, applyTheme, editSelectedShapeKbd, Share,
              draw, drawOverlay, drawPen, drawPenMaybeCached, _penCached, _penCache, _setCtx: (c) => { const p = ctx; ctx = c; return p; }, _setOCtx: (c) => { const p = octx; octx = c; return p; },
              _imgHash, _imgNextKey, _imgSlim, _imgAttach, DOC_KEY, _rdp, getImg, _psc, _pcC, _ptsOK, _undoWire, 
-             _mirrorSync, _mirrorGo, MIRROR_MAX, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, importSvgText, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate, 
+             _mirrorSync, _mirrorGo, MIRROR_MAX, SHARE_MAX_SHAPES, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, importSvgText, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate,
              _penFillRange, _penQuad, _penDisc, _penTaperI, _penTaperE, PEN_TAPER,
              switchPage, _pgAdd, _pgDel, _pgRename, _pgDup, _pgOk, _pgAdopt, _pgBar, _pgById, _pgOn, _vPages, _pgIdx,
              _getLang: () => LANG, _getT: () => T };
@@ -1738,7 +1741,7 @@ try {
           _getPasteCount, _resetPasteClipboard,
           endRectLike, endLineLike, endSelect, drawPen, drawPenMaybeCached, _penCached, _penCache, _setCtx,
           _imgHash, _imgNextKey, _imgSlim, _imgAttach, DOC_KEY, _rdp, getImg, _psc, _pcC, _ptsOK, _undoWire, 
-          _mirrorSync, _mirrorGo, MIRROR_MAX, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate, 
+          _mirrorSync, _mirrorGo, MIRROR_MAX, SHARE_MAX_SHAPES, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate,
           _penFillRange, _penQuad, _penDisc, _penTaperI, _penTaperE, PEN_TAPER,
           switchPage, _pgAdd, _pgDel, _pgRename, _pgDup, _pgOk, _pgAdopt, _pgBar, _pgById, _pgOn, _vPages, _pgIdx } = api;
 
@@ -12536,10 +12539,16 @@ try {
       assert.strictEqual(importBoardText('not json'),false,'importBoardText rejects non-JSON');
       assert.strictEqual(importBoardText('{"shapes":[]}'),false,'importBoardText rejects empty shapes');
       const payload=JSON.stringify({v:'1.7.571',shapes:[{type:'rect',x:0,y:0,w:20,h:20,id:'ib1',stroke:'#000',fill:null,size:2,opacity:1,z:0}]});
-      assert.ok(importBoardText(payload,{x:200,y:200}),'importBoardText accepts a valid payload');
+      assert.ok(importBoardText(payload,{x:200,y:200}),'importBoardText accepts a valid below-cap payload');
       const im=state.shapes[state.shapes.length-1];
       assert.strictEqual(im.type,'rect','importBoardText imports the rect');
       assert.ok(Math.abs(im.x+im.w/2-200)<1e-6,'importBoardText centres on wp.x');
+      const beforeBoard=JSON.stringify(state.shapes);
+      const rows=new Array(SHARE_MAX_SHAPES+1);
+      for(let i=0;i<rows.length;i++)rows[i]=`{"type":"rect","x":0,"y":0,"w":10,"h":10,"id":"ov${i}","z":0}`;
+      const over='{"shapes":['+rows.join(',')+']}';
+      assert.strictEqual(importBoardText(over,{x:0,y:0}),false,'importBoardText rejects SHARE_MAX_SHAPES+1 shapes');
+      assert.strictEqual(JSON.stringify(state.shapes),beforeBoard,'over-cap import leaves the board unchanged');
     }
     // doPasteAt: pastes clipboard centred at the given world point
     {
@@ -14270,7 +14279,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1814; // prev 1812 + 2 shape empty-id asserts
+  pass += 1816; // prev 1814 + 2 importBoardText over-cap asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
