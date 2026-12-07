@@ -1709,6 +1709,7 @@ try {
              flushErase, _pushEraseBatch: (s) => _eraseBatch.push(s), _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
              exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
              _onBtnInstall, _getInstallPrompt: () => _installPrompt, _setInstallPrompt: (v) => { _installPrompt = v; },
+             _setConfirm: (f) => { const prev = confirm; confirm = f; return prev; },
              _onSwUpdate, _ctxMenuKeyNav,
              _getPasteCount: () => _pasteCount, _resetPasteClipboard: () => { _lastClipboard = null; },
              endRectLike, endLineLike, endSelect, I18N, applyTheme, editSelectedShapeKbd, Share,
@@ -1737,6 +1738,7 @@ try {
           flushErase, _pushEraseBatch, _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
           exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
           _onBtnInstall, _getInstallPrompt, _setInstallPrompt,
+          _setConfirm,
           _onSwUpdate, _ctxMenuKeyNav,
           _getPasteCount, _resetPasteClipboard,
           endRectLike, endLineLike, endSelect, drawPen, drawPenMaybeCached, _penCached, _penCache, _setCtx,
@@ -14138,6 +14140,39 @@ try {
     assert.ok(html.includes("function _pgFollow(op){"),'ADR-0652 _pgFollow exists');
     assert.ok((html.match(/_pgFollow\(op\);/g)||[]).length===2,'_pgFollow wired into undo + redo');
     console.log('  ✓ undo/redo page-follow (ADR-0652, 6 asserts)');
+
+    // wave5-board5: page-scoped doClearAll uses a del op, so bindings on connectors
+    // surviving on other pages must be recorded in connClears or undo cannot restore them.
+    {
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+      state.pages=[{id:'p1',name:'P1',nts:0},{id:'p2',name:'P2',nts:0}];state.curPg='p1';
+      const pcA=Shape.make('rect',{x:0,y:0,w:100,h:80,pg:'p1'});
+      const pcB=Shape.make('rect',{x:180,y:0,w:100,h:80,pg:'p1'});
+      const pcC=Shape.make('arrow',{x1:50,y1:40,x2:230,y2:40,a:pcA.id,b:pcB.id,pg:'p2'});
+      Store.commit({op:'add',shape:pcA});Store.commit({op:'add',shape:pcB});Store.commit({op:'add',shape:pcC});
+      const restoreConfirm=_setConfirm(()=>true);
+      try{doClearAll()}finally{_setConfirm(restoreConfirm)}
+      assert.deepStrictEqual({
+        a:byId(pcC.id)?.a,b:byId(pcC.id)?.b,connAlive:!!byId(pcC.id),targets:(byId(pcA.id)?1:0)+(byId(pcB.id)?1:0)
+      },{a:null,b:null,connAlive:true,targets:0},'page-scoped clear deletes the page and freezes surviving cross-page connector endpoints');
+      Store.undo();
+      assert.deepStrictEqual({
+        a:byId(pcC.id)?.a,b:byId(pcC.id)?.b,connAlive:!!byId(pcC.id),targets:(byId(pcA.id)?1:0)+(byId(pcB.id)?1:0)
+      },{a:pcA.id,b:pcB.id,connAlive:true,targets:2},'undo of page-scoped clear restores the recorded connector bindings');
+      const fakeDb=makeFakeIdb(),origDb=Persist.db;
+      Persist.db=fakeDb;
+      try{
+        assert.strictEqual(await Persist.save(),true,'post-undo board saves for reload');
+        for(const [k,v] of fakeDb._stores.get('docs'))fakeDb._stores.get('docs').set(k,JSON.parse(JSON.stringify(v)));
+        for(const [k,v] of fakeDb._stores.get('imgs'))fakeDb._stores.get('imgs').set(k,JSON.parse(JSON.stringify(v)));
+        byId(pcC.id).a='SENTINEL';byId(pcC.id).b='SENTINEL';
+        await Persist.load();
+        assert.deepStrictEqual({a:byId(pcC.id)?.a,b:byId(pcC.id)?.b,targets:(byId(pcA.id)?1:0)+(byId(pcB.id)?1:0)},
+          {a:pcA.id,b:pcB.id,targets:2},'save/load round-trip preserves the restored connector bindings');
+      }finally{Persist.db=origDb;}
+      state.pages=null;state.curPg=null;
+      console.log('  ✓ page-scoped doClearAll: undo rebinds surviving cross-page connectors through save/load (wave5-board5, 4 asserts)');
+    }
     // ADR-0653: zorder frac LWW — concurrent reorders of the same shape converge on the newest write
     state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.pages=null;state.curPg=null;
     const zX=Shape.make('rect',{x:0,y:0,w:10,h:10});zX.frac='a0';
@@ -14375,7 +14410,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1839; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts + 9 conversion-overflow intake asserts + 4 unpaged .board-paste pg hygiene regression asserts
+  pass += 1843; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts + 9 conversion-overflow intake asserts + 4 unpaged .board-paste pg hygiene regression asserts + 4 page-scoped-clear connClears undo/persistence regression asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
