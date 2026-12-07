@@ -846,7 +846,7 @@ const checks = [
   ['drawio multi-page side-by-side import (ADR-0311)', html.includes("for(const dg of _qsa(doc,'diagram'))")],
   ['link badge 🔗 on linked shapes (ADR-0310)', html.includes("_fT(c,'🔗',s.x+_abs(s.w)-3,s.y+3)")],
   ['_selN/_fin shorthands (ADR-0334)', html.includes("const _selN=()=>_sl().size")&&html.includes("const _fin=Number.isFinite")],
-  ['conn link badge canvas+SVG (ADR-0333)', html.includes("if(s.link&&_conn(s.type)){const lp=_connLabelXY(s)")&&html.includes('if(s.link)_pu(els,`<a href="${esc(s.link)}"')&&html.split('`<a href="${esc(s.link)}"').length===4],
+  ['conn link badge canvas+SVG (ADR-0333)', html.includes("if(s.link&&_conn(s.type)){const lp=_connLabelXY(s)")&&html.includes('if(s.link)_pu(els,`<a href="${_esc(s.link)}"')&&html.split('`<a href="${_esc(s.link)}"').length===4],
   ['drawio rounded emit on diamond/image (ADR-0332)', html.includes("if(s.r>0&&(t==='diamond'||t==='image'))sty+='rounded=1;'")],
   ['drawio fillStyle hachure round-trip (ADR-0331)', html.includes("sty.fillStyle||'')")&&html.includes("fillStyle='+(_fs2(s)==='cross'?'cross-hatch':'hachure')")],
   ['_selIds() selection-ids shorthand (ADR-0330)', html.includes("const _selIds=()=>[..._sl()]")],
@@ -2453,6 +2453,20 @@ try {
   assert.ok(!/<script/i.test(svgNum), 'no <script via string numeric attr');
   assert.ok(!/alert\(3\)/.test(svgNum), 'malicious coord neutralised, not emitted');
   console.log('  ✓ buildSVG coerces numeric attrs (no breakout via coords)');
+
+  // Linked shapes must remain exportable: the three SVG link emission sites
+  // (box/pen/connector) share the same escaping helper as every other attribute.
+  {
+    const link='https://example.com/?a=1&b="x"';
+    const escLink='https://example.com/?a=1&amp;b=&quot;x&quot;';
+    const linkedRect=buildSVG([{id:'rl',type:'rect',x:0,y:0,w:20,h:20,z:0,stroke:'#000',size:1,opacity:1,link}], '#fff');
+    assert.ok(linkedRect.includes(`href="${escLink}"`), 'box link exports as an escaped SVG anchor');
+    const linkedPen=buildSVG([{id:'pl',type:'pen',pts:[[0,0],[20,20]],z:1,stroke:'#000',size:2,opacity:1,link}], '#fff');
+    assert.ok(linkedPen.includes(`href="${escLink}"`), 'pen link exports as an escaped SVG anchor');
+    const linkedArrow=buildSVG([{id:'al',type:'arrow',x1:0,y1:0,x2:40,y2:0,z:2,stroke:'#000',size:2,opacity:1,link}], '#fff');
+    assert.ok(linkedArrow.includes(`href="${escLink}"`), 'connector link exports as an escaped SVG anchor');
+    console.log('  ✓ buildSVG exports linked box/pen/connector shapes without throwing');
+  }
 
   // ADR-0786: embed scene — PNG/SVG exports carry the .board scene and the
   // extractors recover it byte-exact (round trip), while plain images keep
@@ -14323,7 +14337,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1823; // prev 1816 + 7 image-intake invariant regression asserts
+  pass += 1826; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
