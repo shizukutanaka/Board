@@ -6421,7 +6421,10 @@ function doClearAll(){
     if(!confirm(t('confirmClear')))return;
     const origSel=_selIds();
     Persist.saveBackup(clone(_sh()),{..._vp()},_dn());   // ADR-0004
-    _cOp({op:'del',shapes:clone(mine)});
+    const connClears=computeConnClears(_sT(mine.map(s=>s.id)));
+    const op={op:'del',shapes:clone(mine)};
+    if(_ln(connClears))op.connClears=connClears;
+    _cOp(op);
     _tst(t('cleared'));return;
   }
   if(!confirm(t('confirmClear')))return;
