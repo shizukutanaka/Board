@@ -7216,7 +7216,7 @@ function drawioToShapes(txt){
     {const _pid=_ga(c,'parent');if(_pid&&_grpIds.has(_pid))s.groupId=_pid}   // ADR-0336
     _pu(shapes,s);
   }
-  return shapes;
+  return shapes.filter(validShape);
 }
 // ADR-0250: real .drawio files are deflate-raw + base64 inside <diagram>.
 // Native DecompressionStream inflates them with no dependency; older engines
@@ -7582,7 +7582,7 @@ function svgToShapes(txt){
     for(const c of el.children)visit(c,m2);
   };
   visit(root,base);
-  return shapes;
+  return shapes.filter(validShape);
 }
 function importSvgText(txt,wp){
   let shapes=null;
@@ -7738,7 +7738,7 @@ function excToShapes(txt){
     if(a&&sb&&_fin(sb.focus))s.aF={fx:_c01((sb.focus+1)/2),fy:0.5};   // ADR-0296
     if(b&&eb&&_fin(eb.focus))s.bF={fx:_c01((eb.focus+1)/2),fy:0.5};   // ADR-0296
   }
-  return shapes;
+  return shapes.filter(validShape);
 }
 function importExcText(txt,wp){
   let shapes=null;

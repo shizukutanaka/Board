@@ -12378,6 +12378,20 @@ try {
      const im=foreign.find(s=>s.type==='image');
      assert.ok(im&&validShape(im),'an oversized excalidraw image is normalized into a validShape-acceptable image');
      assert.ok(im.dataUrl.length<=16_000_000,'foreign image dataUrl is bounded by the shared 16M cap');}
+
+    // wave5-board3 regression: JSON numbers like 1e999 parse to Infinity. Foreign-format
+    // conversion is an intake boundary, so non-finite geometry must be dropped before commit.
+    {const overflowExc='{"type":"excalidraw","version":2,"elements":['+
+       '{"id":"bad","type":"rectangle","x":0,"y":0,"width":1e999,"height":50,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0},'+
+       '{"id":"ok","type":"rectangle","x":0,"y":100,"width":40,"height":30,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0}]}';
+     state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.selection=new Set();
+     assert.strictEqual(importExcText(overflowExc,{x:0,y:0}),true,'mixed-validity excalidraw still imports the valid element');
+     assert.strictEqual(state.shapes.length,1,'excalidraw element with non-finite width is dropped before commit');
+     assert.strictEqual(state.shapes[0].w,40,'the surviving excalidraw element keeps its finite geometry');
+     state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.selection=new Set();
+     const badOnly=overflowExc.replace(',{"id":"ok","type":"rectangle","x":0,"y":100,"width":40,"height":30,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0}','');
+     assert.strictEqual(importExcText(badOnly,{x:0,y:0}),false,'an all-invalid excalidraw file is rejected');
+     assert.strictEqual(state.shapes.length,0,'an all-invalid excalidraw file imports no elements');}
     console.log('  ✓ excalidraw import (element mapping, styles, tombstones, reject paths)');
   }
 
@@ -13868,6 +13882,15 @@ try {
         assert.ok(!extShapes.some(s=>typeof s.dataUrl==='string'&&/^https?:/.test(s.dataUrl)),'a drawio external image URL is not adopted as dataUrl');
         const inlineXml=dioImgHead+'<mxCell id="imOK" value="" style="shape=image;image=data:image/png;base64,AAAA;" vertex="1" parent="1">'+dioGeo+dioImgTail;
         assert.ok(drawioToShapes(inlineXml).some(s=>s.type==='image'&&validShape(s)),'an inline data:image drawio image still imports as a valid image shape');
+        // wave5-board3 regression: numeric overflow in foreign XML is dropped at conversion.
+        const overflowGeo='<mxCell id="ovf" value="bad" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="1e999" height="50" as="geometry"/></mxCell>'+
+          '<mxCell id="fin" value="ok" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="40" height="30" as="geometry"/></mxCell>';
+        const overflowDio=drawioToShapes(dioImgHead+overflowGeo+dioImgTail);
+        assert.strictEqual(overflowDio.length,1,'drawio cell with non-finite width is dropped at conversion');
+        assert.ok(overflowDio.every(validShape),'drawio conversion output satisfies validShape');
+        const overflowSvg=svgToShapes('<svg viewBox="0 0 100 100"><rect x="0" y="0" width="1e999" height="50"/><rect x="0" y="60" width="40" height="30"/></svg>');
+        assert.strictEqual(overflowSvg.length,1,'SVG rect with non-finite width is dropped at conversion');
+        assert.ok(overflowSvg.every(validShape),'SVG conversion output satisfies validShape');
       }finally{globalThis.DOMParser=_DP}
     }finally{globalThis.FileReader=_FR}
     // selection presence broadcast + peer reaping (ADR-0011 / peer lifecycle)
@@ -14337,7 +14360,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1826; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts
+  pass += 1835; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts + 9 conversion-overflow intake asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
