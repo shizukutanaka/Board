@@ -6198,7 +6198,7 @@ function _placeCopies(srcShapes,dx,dy){
   let zBase=nextZ();
   for(const orig of srcShapes){
     const sh=clone(orig);
-    sh.id=idMap.get(orig.id);sh.z=zBase++;delete sh.frac;if(state.pages)sh.pg=state.curPg;   // ADR-0646: paste lands on the current page
+    sh.id=idMap.get(orig.id);sh.z=zBase++;delete sh.frac;if(state.pages)sh.pg=state.curPg;else delete sh.pg;   // ADR-0646: paste lands on the current page
     if(sh.groupId){
       if(!gidMap.has(sh.groupId))gidMap.set(sh.groupId,uid());
       sh.groupId=gidMap.get(sh.groupId);

@@ -12586,6 +12586,21 @@ try {
       const over='{"shapes":['+rows.join(',')+']}';
       assert.strictEqual(importBoardText(over,{x:0,y:0}),false,'importBoardText rejects SHARE_MAX_SHAPES+1 shapes');
       assert.strictEqual(JSON.stringify(state.shapes),beforeBoard,'over-cap import leaves the board unchanged');
+      const priorPages=state.pages?JSON.parse(JSON.stringify(state.pages)):null,priorCur=state.curPg;
+      try{
+        state.pages=null;state.curPg=null;
+        const stalePayload=JSON.stringify({v:'probe',shapes:[{type:'rect',x:0,y:0,w:20,h:20,id:'ibPg',stroke:'#000',fill:null,size:2,opacity:1,z:0,pg:'sourcePg'}]});
+        assert.ok(importBoardText(stalePayload,{x:0,y:0}),'importBoardText accepts a paged-source payload on an unpaged board');
+        const pgPaste=state.shapes[state.shapes.length-1];
+        assert.strictEqual(pgPaste.pg,undefined,'unpaged .board paste scrubs stale source pg (ADR-0694 parity)');
+        _pgAdd();
+        const initialPg=state.pages[0].id;
+        assert.strictEqual(byId(pgPaste.id).pg,initialPg,'page conversion files the pasted shape into the initial page');
+        switchPage(initialPg);
+        assert.ok(_pgOk(byId(pgPaste.id)),'pasted shape stays visible after page conversion');
+      }finally{
+        state.pages=priorPages;state.curPg=priorCur;
+      }
     }
     // doPasteAt: pastes clipboard centred at the given world point
     {
@@ -14360,7 +14375,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1835; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts + 9 conversion-overflow intake asserts
+  pass += 1839; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts + 9 conversion-overflow intake asserts + 4 unpaged .board-paste pg hygiene regression asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
