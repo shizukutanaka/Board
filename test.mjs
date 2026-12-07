@@ -216,7 +216,7 @@ const checks = [
   // round 6: frame hit priority + label edit + image size guard
   ['pickTop skips frames on first pass', html.includes("_frm(s)||_hd(s)||!_pgOk(s))continue")],
   ['frame dblclick label edit', html.includes("_frm(hit)") && html.includes("hit.label")],
-  ['image size guard 16MB', html.includes("16*1024*1024") && html.includes("大きすぎます")],
+  ['image size guard shares the 16M dataUrl cap', html.includes("const IMG_DATAURL_MAX=16_000_000") && html.includes("_ln(reader.result) > IMG_DATAURL_MAX") && html.includes("大きすぎます") && !html.includes("25_000_000") && !html.includes("16*1024*1024")],
   ['SVG export frames first', html.includes("svgShapes") && html.includes("type===\"frame\"")],
   // round 7: _apply completeness + opacity UI
   ['_apply handles group op', html.includes("case 'group':") && html.includes("sh.groupId=op.gid")],
@@ -287,7 +287,7 @@ const checks = [
   // v1.7.69: the SAME guard now also gates the canvas/render + all remote/import intake
   // via validPatch, so an image dataUrl can never be an external URL (getImg→img.src).
   ['image dataUrl restricted to data:image/ at the validPatch intake gate (no external img.src)',
-    html.includes("if('dataUrl' in p&&p.dataUrl!=null&&!(_iS(p.dataUrl)&&_ln(p.dataUrl)<=16_000_000&&/^data:image\\//.test(p.dataUrl)))return false;")],
+    html.includes("if('dataUrl' in p&&p.dataUrl!=null&&!(_iS(p.dataUrl)&&_ln(p.dataUrl)<=IMG_DATAURL_MAX&&/^data:image\\//.test(p.dataUrl)))return false;")],
   ['PDF export escapes docName', html.includes("_esc(_dn()||'board')")],
   ['getCSS is memoised', html.includes("_cssCache") && html.includes("function clearCSSCache")],
   ['resize handles use AAA brand-ink ring', html.includes("_gC('--brand-ink')")],
@@ -911,7 +911,7 @@ const checks = [
   ['drawio edge opacity export (ADR-0262)', html.includes('_rnd(_oP(s)*100)')],
   ['drawio rotation= ↔ s.rotate on vertices (ADR-0261)', html.includes("rotation='+_rnd(_rt(s))")&&html.includes("+sty.rotation)s.rotate")],
   ['drawio flipH/flipV ↔ s.flip bitmask (ADR-0260)', html.includes("r+='flipH=1;'")&&html.includes("sty.flipH==='1'")],
-  ['drawio shape=image round-trips s.dataUrl (ADR-0259)', html.includes("sty+='shape=image;'")&&html.includes("sty+='image='+_du(s)")&&html.includes("_im[1].slice(0,25_000_000)")],
+  ['drawio shape=image round-trips s.dataUrl (ADR-0259)', html.includes("sty+='shape=image;'")&&html.includes("sty+='image='+_du(s)")&&html.includes("_im[1].slice(0,IMG_DATAURL_MAX)")],
   ['excalidraw export embeds viewport in appState (ADR-0257)', html.includes("scrollX:-_vp().x,scrollY:-_vp().y,zoom:{value:_vp().zoom}")],
   ['excalidraw import adopts appState viewport+grid (ADR-0409)', html.includes("if(_vpNull){try{const ap=_JP(txt).appState;")&&html.includes("if('gridSize' in ap)state.showGrid=ap.gridSize!=null")],
   ['drawio import restores grid flag (ADR-0409)', html.includes("g:+_ga(m,'grid')===1")&&html.includes("if(_dioVp.g!=null)state.showGrid=_dioVp.g")],
@@ -12355,6 +12355,15 @@ try {
      assert.ok(/zoom="[\d.]+"/.test(xml7),'viewport zoom emitted (ADR-0359)');
      assert.ok(xml7.includes('gridSize="20"'),'gridSize matches GRID_SIZE (ADR-0359)');}
      assert.ok(boardToDrawio([{id:'y',type:'rect',x:0,y:0,w:1,h:1,stroke:'#000',fill:null,size:2,opacity:1}]).indexOf('visible="0"')<0,'visible shape carries no visible attr');}
+
+    // wave5 regression: foreign-format image intake uses the same 16,000,000-char
+    // ceiling validShape enforces, so the imported shape is acceptable to sync/load.
+    {const prefix='data:image/png;base64,';
+     const oversized=prefix+'A'.repeat(16_000_100-prefix.length);
+     const foreign=excToShapes(JSON.stringify({type:'excalidraw',elements:[{type:'image',x:0,y:0,width:10,height:10,fileId:'big'}],files:{big:{dataURL:oversized}}}));
+     const im=foreign.find(s=>s.type==='image');
+     assert.ok(im&&validShape(im),'an oversized excalidraw image is normalized into a validShape-acceptable image');
+     assert.ok(im.dataUrl.length<=16_000_000,'foreign image dataUrl is bounded by the shared 16M cap');}
     console.log('  ✓ excalidraw import (element mapping, styles, tombstones, reject paths)');
   }
 
@@ -13744,6 +13753,28 @@ try {
         for(const f of (canvas._L['drop']||[]).slice(0,1))f({dataTransfer:{files:[ifile],getData:()=>''},clientX:400,clientY:300,preventDefault(){}});
         await new Promise(r=>setTimeout(r,30));
         assert.ok(state.shapes.length===1&&state.shapes[0].type==='image'&&state.shapes[0].w>0,'a dropped image file decodes and adds an image shape (ADR-0022)');
+        // wave5 regression: the preflight cap and validShape's 16,000,000-char
+        // dataUrl cap must be the same boundary. In the gap between them the drop
+        // path used to commit an image shape that sync/load validation rejects.
+        const _rdau=globalThis.FileReader.prototype.readAsDataURL;
+        let nextImageData=null;
+        globalThis.FileReader.prototype.readAsDataURL=function(){this.result=nextImageData;Promise.resolve().then(()=>{if(this.onload)this.onload()})};
+        try{
+          const prefix='data:image/png;base64,';
+          const overCap=prefix+'A'.repeat(16_000_001-prefix.length);
+          nextImageData=overCap;
+          reset();
+          const bigfile={name:'big.png',type:'image/png',size:100};
+          for(const f of (canvas._L['drop']||[]).slice(0,1))f({dataTransfer:{files:[bigfile],getData:()=>''},clientX:400,clientY:300,preventDefault(){}});
+          await new Promise(r=>setTimeout(r,30));
+          assert.ok(!state.shapes.some(s=>s.type==='image'),'a >16,000,000-char image dataUrl is rejected before it becomes an invalid local shape');
+          nextImageData=prefix+'A'.repeat(16_000_000-prefix.length);
+          reset();
+          const edgefile={name:'edge.png',type:'image/png',size:100};
+          for(const f of (canvas._L['drop']||[]).slice(0,1))f({dataTransfer:{files:[edgefile],getData:()=>''},clientX:400,clientY:300,preventDefault(){}});
+          await new Promise(r=>setTimeout(r,30));
+          assert.ok(state.shapes.some(s=>s.type==='image'&&validShape(s)),'a exactly-16,000,000-char image dataUrl stays accepted and valid');
+        }finally{globalThis.FileReader.prototype.readAsDataURL=_rdau}
       }finally{globalThis.Image=_IM}
       // ADR-0786: a dropped Board PNG restores its embedded scene as the board
       reset();
@@ -13810,6 +13841,19 @@ try {
         for(const f of (canvas._L['drop']||[]).slice(0,1))f({dataTransfer:{files:[dfile2],getData:()=>''},clientX:400,clientY:300,preventDefault(){}});
         await new Promise(r=>setTimeout(r,30));
         assert.ok(state.shapes.length>=1&&state.shapes.some(s=>s.type==='rect'),'a dropped .drawio file imports mxCell vertices via DOMParser (ADR-0199)');
+        // wave5 regression: drawio image intake must satisfy the same data:image/
+        // invariant as validShape. External (or non-image) URLs degrade to the
+        // rectangle fallback instead of becoming a locally-accepted shape that
+        // sync/load validation would reject.
+        const dioImgHead='<mxfile><diagram><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>';
+        const dioImgTail='</root></mxGraphModel></diagram></mxfile>';
+        const dioGeo='<mxGeometry x="10" y="10" width="120" height="60" as="geometry"/></mxCell>';
+        const extXml=dioImgHead+'<mxCell id="imX" value="" style="shape=image;image=https://evil.example/pixel.gif;" vertex="1" parent="1">'+dioGeo+dioImgTail;
+        const extShapes=drawioToShapes(extXml);
+        assert.ok(extShapes.every(validShape),'a drawio external-image URL never becomes a validShape-invalid local shape');
+        assert.ok(!extShapes.some(s=>typeof s.dataUrl==='string'&&/^https?:/.test(s.dataUrl)),'a drawio external image URL is not adopted as dataUrl');
+        const inlineXml=dioImgHead+'<mxCell id="imOK" value="" style="shape=image;image=data:image/png;base64,AAAA;" vertex="1" parent="1">'+dioGeo+dioImgTail;
+        assert.ok(drawioToShapes(inlineXml).some(s=>s.type==='image'&&validShape(s)),'an inline data:image drawio image still imports as a valid image shape');
       }finally{globalThis.DOMParser=_DP}
     }finally{globalThis.FileReader=_FR}
     // selection presence broadcast + peer reaping (ADR-0011 / peer lifecycle)
@@ -14279,7 +14323,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1816; // prev 1814 + 2 importBoardText over-cap asserts
+  pass += 1823; // prev 1816 + 7 image-intake invariant regression asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
