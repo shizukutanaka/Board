@@ -885,6 +885,7 @@ const _trimSeen=()=>{if(_sO().size>MAX_SEEN_OPS){const k=[..._sO()];for(let i=0;
 // ADR-0039: importFromHash payload ceilings — decompression runs before the
 // confirm prompt, so an absurd z: payload would peg the tab on link open.
 const SHARE_MAX_BYTES=128*1024*1024,SHARE_MAX_SHAPES=200000;
+const IMG_DATAURL_MAX=16_000_000;   // ADR-0379: one shared image dataUrl ceiling for validation + every import path
 // ADR-0602: op-level shape/id arrays cap at the board's own shape ceiling —
 // the 24MB wire/join bound is the real DoS bound; a 500-cap silently DROPPED
 // legal bulk ops (e.g. select-all+del on a 501+ board) causing divergence.
@@ -1342,7 +1343,7 @@ function validPatch(p){
   // resources invariant. The shared intake gat
   // so guarding here closes every vector at once (mirrors buildSVG's data: guard);
   // <img>-loaded SVG can't run scripts or fetch subresources — data: svg is safe.
-  if('dataUrl' in p&&p.dataUrl!=null&&!(_iS(p.dataUrl)&&_ln(p.dataUrl)<=16_000_000&&/^data:image\//.test(p.dataUrl)))return false;   // ADR-0379: length cap
+  if('dataUrl' in p&&p.dataUrl!=null&&!(_iS(p.dataUrl)&&_ln(p.dataUrl)<=IMG_DATAURL_MAX&&/^data:image\//.test(p.dataUrl)))return false;   // ADR-0379: length cap
   // ADR-0327: s.link flows into window.open —
   // a javascript:/data: URL; only http(s) is openable.
   if('link' in p&&p.link!=null&&!(_iS(p.link)&&/^https?:\/\//.test(p.link)))return false;
@@ -4734,7 +4735,7 @@ function _imgImportFile(f,cb){
   const reader=new FileReader();
   reader.onload=()=>{
     // ADR-0527: the 2048px downscale below alrea
-    if(_ln(reader.result) > 16*1024*1024){
+    if(_ln(reader.result) > IMG_DATAURL_MAX){
       _w(t('imgBig')+' ('+_rnd(_ln(reader.result)/1024)+'KB)');return;
     }
     const img=new Image();
@@ -7144,8 +7145,8 @@ function drawioToShapes(txt){
       if(sty.fillColor&&sty.fillColor!=='none')s.color=sty.fillColor}
     else if(('text' in sty||sty.text===1)&&!w&&!ht)s=_smk('text',{x,y,w:120,h:24,text:_s0(lbl,2000)});
     else s=_smk('rect',{x,y,w:w||120,h:ht||80,label:_s0(lbl,240)});
-    {const _im=(sty.shape==='image')?(_ga(c,'style')||'').match(/image=(data:[^;]*;base64,[^;]*|https?:[^;]*)/):null;   // ADR-0259
-     if(_im)s=_smk('image',{x,y,w:w||120,h:ht||80,dataUrl:_im[1].slice(0,25_000_000),label:_s0(lbl,240)})   // ADR-0353
+    {const _im=(sty.shape==='image')?(_ga(c,'style')||'').match(/image=(data:image\/[^;]*;base64,[^;]*)/):null;   // ADR-0259/0379: inline image bytes only — external/non-image URLs are not valid image shapes
+     if(_im)s=_smk('image',{x,y,w:w||120,h:ht||80,dataUrl:_im[1].slice(0,IMG_DATAURL_MAX),label:_s0(lbl,240)})   // ADR-0353
     }
     if(sty.rounded==='1'&&_hb(s))s.r=8;
     if(sty.fillColor)s.fill=sty.fillColor==='none'?'none':sty.fillColor;   // ADR-0288
@@ -7567,7 +7568,7 @@ function svgToShapes(txt){
       const w=+_ga(el,'width')||0,ht=+_ga(el,'height')||0;
       if(/^data:image\//.test(href)&&w>0&&ht>0){
         const a=_svgMPt(m2,+_ga(el,'x')||0,+_ga(el,'y')||0);
-        s=_smk('image',{x:a.x,y:a.y,w:w,h:ht,dataUrl:_s0(href,25_000_000)});
+        s=_smk('image',{x:a.x,y:a.y,w:w,h:ht,dataUrl:_s0(href,IMG_DATAURL_MAX)});
       }
     }else if(tag==='text'){
       const content=_trm((el.textContent||'').replace(/\s+/g,' '));
@@ -7677,7 +7678,7 @@ function excToShapes(txt){
       case'image':{   // ADR-0231: files-map lookup restores image bytes + flip
         const f=d.files&&e.fileId?d.files[e.fileId]:null;
         if(!f||!_iS(f.dataURL)||!/^data:image\//.test(f.dataURL))break;
-        s=_smk('image',{x:e.x,y:e.y,w:W||80,h:H||80,dataUrl:_s0(f.dataURL,25_000_000)});
+        s=_smk('image',{x:e.x,y:e.y,w:W||80,h:H||80,dataUrl:_s0(f.dataURL,IMG_DATAURL_MAX)});
         break;}
       default:break;   // unknown — skip
     }
