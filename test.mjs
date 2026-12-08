@@ -1219,7 +1219,7 @@ const checks = [
   // v1.6.73: doAlign skips locked shapes (parity with doDelete/doRotate/doFlip)
   ['doAlign filters locked shapes', html.includes("const sel=_selUL();\n  if(_ln(sel)<2)return;")],
   // v1.6.74: _placeCopies remaps connector bindings (sh.a/sh.b) within pasted set
-  ['_placeCopies pre-generates idMap for two-pass connector remapping', html.includes("const idMap=_mP();") && html.includes("for(const orig of srcShapes)idMap.set(orig.id,uid());")],
+  ['_placeCopies pre-generates per-copy ids plus first-binding idMap for two-pass connector remapping', html.includes("const copyIds=srcShapes.map(()=>uid());") && html.includes("srcShapes.forEach((o,i)=>idMap.has(o.id)||idMap.set(o.id,copyIds[i]));")],
   ['_placeCopies remaps sh.a and sh.b to new ids', html.includes("if(sh.a&&idMap.has(sh.a))sh.a=idMap.get(sh.a);") && html.includes("if(sh.b&&idMap.has(sh.b))sh.b=idMap.get(sh.b);")],
   // v1.6.75: keyboard nudge parity with pointer-drag (frame children follow + skip locked)
   ['withFrameChildren helper shared by drag + nudge', html.includes("function withFrameChildren(ids)") && html.includes("const dragIds=withFrameChildren(_sl());")],
@@ -7805,6 +7805,27 @@ try {
     // non-vacuity: original connector still has its original bindings (not modified)
     assert.strictEqual(C.a,A.id,'non-vacuity: original connector C.a still equals A.id');
     console.log('  ✓ _placeCopies: pasted connector bindings remapped to copies (not originals)');
+  }
+
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    state.seq=0;state.seenOps=new Set();state.pages=null;state.curPg=null;
+    const dA=Shape.make('rect',{x:0,y:0,w:20,h:20});
+    const dB=Shape.make('rect',{x:50,y:0,w:20,h:20});
+    dB.id=dA.id;
+    const dC=Shape.make('arrow',{x1:20,y1:10,x2:50,y2:10});
+    dC.a=dA.id;dC.b=dB.id;
+    const payload=JSON.stringify({v:'probe',shapes:[dA,dB,dC]});
+    assert.ok(importBoardText(payload,{x:200,y:200}),'duplicate-id .board payload is accepted as a paste');
+    const pasted=state.history[state.histIdx].shapes;
+    assert.strictEqual(pasted.length,3,'duplicate-id paste still copies every shape');
+    const pastedIds=pasted.map(s=>s.id);
+    assert.strictEqual(new Set(pastedIds).size,3,'duplicate source ids become distinct fresh copy ids');
+    assert.ok(!pastedIds.includes(dA.id),'copy ids never reuse the duplicated source id');
+    const pBoxes=pasted.filter(s=>s.type==='rect'),pConn=pasted.find(s=>s.type==='arrow');
+    assert.strictEqual(pConn.a,pBoxes[0].id,'ambiguous duplicate-id start binding resolves to the first copy');
+    assert.strictEqual(pConn.b,pBoxes[0].id,'ambiguous duplicate-id end binding resolves to the first copy');
+    console.log('  ✓ importBoardText/_placeCopies: duplicate source ids cannot collide in the pasted copies');
   }
 
   // v1.6.75: keyboard nudge parity — frame children follow the frame, locked shapes stay put.
@@ -14544,7 +14565,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1866; // prev 1857 + 9 drawio cross-page connector round-trip regression asserts (wave5-board10)
+  pass += 1872; // prev 1866 + 6 duplicate-id paste collision regression asserts (wave5-board13)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
