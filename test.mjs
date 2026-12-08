@@ -5154,6 +5154,43 @@ try {
         state.pages=null;state.curPg=null;state.shapes=[];state._lastTs=0;
         console.log('  ✓ pageAdd-backward locked parity (2 asserts)');
       }
+      // wave5-board11: page membership is part of the reversible page op state.
+      // A locked member survives a page delete by rehoming, but undo/redo must
+      // round-trip it to the page recorded in the op — otherwise the restored
+      // page is not the page the user had before the deletion.
+      {
+        state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state._lastTs=0;
+        state.pages=[{id:'pA',name:'A',nts:0},{id:'pB',name:'B',nts:0}];state.curPg='pB';
+        const victim=Shape.make('rect',{x:0,y:0,w:10,h:10});victim.pg='pB';
+        const survivor=Shape.make('rect',{x:20,y:0,w:10,h:10});survivor.pg='pB';survivor.locked=true;
+        state.shapes=[victim,survivor];_invalidateGrid();
+        Store.commit({op:'pageDel',id:'pB'});
+        assert.ok(!byId(victim.id),'wave5-board11 setup: unlocked page member deleted');
+        assert.strictEqual(byId(survivor.id).pg,'pA','wave5-board11 setup: locked survivor rehomed');
+        const delOp=state.history[state.histIdx];
+        const undoWireOps=_undoWire(delOp)||[];
+        const pgFix=undoWireOps.find(w=>w.op==='pageAdd'&&(w.shapes||[]).some(sh=>sh.id===survivor.id));
+        assert.ok(pgFix,'pageDel undo-wire carries the locked survivor in the restoring pageAdd');
+        Store.undo();
+        assert.ok(byId(victim.id)&&byId(victim.id).pg==='pB','pageDel undo restores the unlocked member on the restored page');
+        assert.strictEqual(byId(survivor.id).pg,'pB','pageDel undo returns the locked survivor to the restored page');
+        Store.redo();
+        assert.strictEqual(byId(survivor.id).pg,'pA','pageDel redo rehomes the locked survivor again');
+        let uwSeq=1;for(const w of undoWireOps){w.clock={peer:'undoPeer',seq:uwSeq,ts:nowTs()+1000+uwSeq};uwSeq++;Store.applyRemote(w)}
+        assert.ok(byId(victim.id)&&byId(victim.id).pg==='pB','pageDel undo-wire restores the unlocked member on a peer');
+        assert.strictEqual(byId(survivor.id).pg,'pB','pageDel undo-wire restores locked membership on a peer');
+
+        state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state._lastTs=0;
+        state.pages=[{id:'pA',name:'A',nts:0}];state.curPg='pA';
+        const carried=Shape.make('rect',{x:0,y:0,w:10,h:10});carried.pg='pB';carried.locked=true;
+        Store.commit({op:'pageAdd',id:'pB',name:'B',shapes:[JSON.parse(JSON.stringify(carried))]});
+        Store.undo();
+        assert.strictEqual(byId(carried.id).pg,'pA','pageAdd undo rehomes the locked carried member');
+        Store.redo();
+        assert.strictEqual(byId(carried.id).pg,'pB','pageAdd redo re-files the locked carried member');
+        state.pages=null;state.curPg=null;state.shapes=[];_invalidateGrid();state._lastTs=0;
+        console.log('  ✓ page undo/redo restores locked member page membership (wave5-board11, 10 asserts)');
+      }
       // ADR-0715: clear backward is idempotent on shape id — a shape re-added
       // since the clear must not be pushed a second time (dup-id corruption).
       {
@@ -14544,7 +14581,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1866; // prev 1857 + 9 drawio cross-page connector round-trip regression asserts (wave5-board10)
+  pass += 1876; // prev 1866 + 10 locked-member page-membership undo/redo regression asserts (wave5-board11)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
