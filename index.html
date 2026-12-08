@@ -1382,8 +1382,9 @@ const _ccOk=q=>q&&_iO(q)&&!_iA(q)&&_ok(q).every(k=>_CC_KEYS.has(k))&&validPatch(
 function validRemotePayload(op){
   const patches=a=>_iA(a)&&_ln(a)<=MAX_OP_SHAPES&&a.every(p=>p&&_iS(p.id)&&_ln(p.id)<=64&&validPatch(p));
   const wcOk=m=>_iO(m)&&_ln(_ok(m))<=MAX_OP_SHAPES&&_ok(m).every(k=>_iO(m[k])&&_ok(m[k]).every(p=>validClock(m[k][p])));   // ADR-0726: wclock map {id:{prop:clock}} — shared by addMany.wc + replace.afterWc
+  const flatWcOk=m=>_iO(m)&&_ln(_ok(m))<=MAX_OP_SHAPES&&_ok(m).every(k=>k!=='__proto__'&&k!=='constructor'&&k!=='prototype'&&validClock(m[k]));   // snapshot add ops carry one shape's flat prop→clock map
   switch(op.op){
-    case 'add':    return validShape(op.shape);
+    case 'add':    return validShape(op.shape)&&(op.wc==null||flatWcOk(op.wc));
     case 'addMany':    return _iA(op.shapes)&&_ln(op.shapes)<=MAX_OP_SHAPES&&op.shapes.every(validShape)&&(op.wc==null||wcOk(op.wc));   // ADR-0721/0726: validate the clock snapshot too
     case 'del':
       // ADR-0377: connClears whitelist — a hostile peer could otherwise inject
@@ -1442,6 +1443,38 @@ function validClock(c){
   if(!((_iN(c.seq)&&_fin(c.seq))||(_iS(c.seq)&&c.seq&&_ln(c.seq)<=80)))return false;   // ADR-0779: 'snap:'+id ≤69 — bound the string
   if(c.ts!=null&&!(_iN(c.ts)&&_fin(c.ts)))return false;
   return true;
+}
+// Existence LWW: `_add` is the newest present-write, `_del` (ADR-0734) the newest
+// removal. Snapshot op clocks are synthetic ts:0, so real write clocks must ride as metadata.
+const _seeTs=c=>{if(c&&_iN(c.ts)&&_fin(c.ts))state._lastTs=_max(state._lastTs,c.ts)};
+const _idMeta=id=>_idOK(id)&&id&&id!=='__proto__'&&id!=='constructor'&&id!=='prototype';
+const _existClock=w=>{
+  let ac=w&&validClock(w._add)?w._add:null;
+  if(w)for(const k of _ok(w))if(k[0]!=='_'&&validClock(w[k])&&(!ac||clockNewer(w[k],ac)))ac=w[k];
+  return ac;
+};
+const _tombWins=w=>!!(w&&validClock(w._del)&&!clockNewer(_existClock(w),w._del));
+function _existMark(id,c){
+  if(!_idMeta(id)||!validClock(c))return false;
+  _seeTs(c);
+  const w=_wc()[id]||(_wc()[id]={});
+  if(w._del&&!clockNewer(c,w._del))return false;
+  if(w._del)delete w._del;
+  if(!w._add||clockNewer(c,w._add)){w._add=clone(c);return true}
+  return false;
+}
+// Adopt a snapshot op's per-property clock map. `_del` rides dlt instead.
+function _adoptWc(id,wc){
+  if(!_idMeta(id)||!wc||!_iO(wc))return false;
+  let dirty=false;
+  for(const k of _ok(wc)){
+    if(k==='_del'||k==='__proto__'||k==='constructor'||k==='prototype'||!validClock(wc[k]))continue;
+    _seeTs(wc[k]);
+    if(k==='_add'){if(_existMark(id,wc[k]))dirty=true;continue}
+    const w=_wc()[id]||(_wc()[id]={});
+    if(!w[k]||clockNewer(wc[k],w[k])){w[k]=clone(wc[k]);dirty=true}
+  }
+  return dirty;
 }
 const Store={
   // Op types + reversibility: see docs/archite
@@ -1608,7 +1641,7 @@ const Store={
     if(_sO().has(k))return;
     _sO().add(k);
     _trimSeen();                           // ADR-0428: same helper as commit/applyRemote
-    if(op.op==='replace'){state._lastRep=op.clock;const inN=_sT(op.after.map(s=>s.id));for(const s of op.before)if(!inN.has(s.id))_wc()[s.id]={_del:op.clock};for(const[id,w]of Object.entries(op.wc||{}))if(w._del&&(clockNewer(w._del,op.clock)||!inN.has(id)))_wc()[id]={_del:clockNewer(w._del,op.clock)?w._del:op.clock}}   // ADR-0616/0736
+    if(op.op==='replace'){state._lastRep=op.clock;const inN=_sT(op.after.map(s=>s.id));for(const s of op.before)if(!inN.has(s.id))_wc()[s.id]={_del:op.clock};for(const[id,w]of Object.entries(op.wc||{}))if(w._del&&(clockNewer(w._del,op.clock)||!inN.has(id)))_wc()[id]={_del:clockNewer(w._del,op.clock)?w._del:op.clock};for(const sh of op.after)if(byId(sh.id))_existMark(sh.id,op.clock)}   // ADR-0616/0736
     this._stampWrites(op);                 // change already applied by caller; record clock
     _hi().length=_hx()+1;
     _hi().push(op);
@@ -1670,9 +1703,9 @@ const Store={
         // but doesn't populate seenOps, so the live
         // a duplicate. Local commits use fresh uids
         // re-pushes because undo removed the shape first.
-        if(forward){const wid=op.shape.id,wd=_wc()[wid];   // ADR-0734: tombstone outranks a stale add — skip it
-          if(wd&&wd._del&&clockNewer(wd._del,op.clock||{})){/*del wins — stay deleted*/}
-          else{if(!byId(wid)){_sh().push(clone(op.shape));_sz()}if(wd)delete wd._del}}
+        if(forward){const wid=op.shape.id,wd=_wc()[wid],ac=op.wc&&validClock(op.wc._add)?op.wc._add:op.clock;   // ADR-0734: tombstone outranks a stale add — skip it. Snapshot ops order existence by wc._add, not their synthetic ts:0 clock.
+          if(wd&&wd._del&&clockNewer(wd._del,ac||{})){/*del wins — stay deleted*/}
+          else{if(!byId(wid)){_sh().push(clone(op.shape));_sz()}if(wd)delete wd._del;_existMark(wid,ac);if(op.wc)_adoptWc(wid,op.wc)}}
         // ADR-0713: backward mirrors del-forward's locked gate — a shape locked
         // since the add must survive our undo just as it survives the peers'
         // remote del (existence convergence); keep its caches/clocks alive too.
@@ -1681,9 +1714,9 @@ const Store={
       case 'addMany':{
         // Atomic multi-add (paste/duplicate): N copi
         // 'add' (idempotent on id); reverse mirrors
-        if(forward){for(const sh of op.shapes){const wd=_wc()[sh.id];if(wd&&wd._del&&clockNewer(wd._del,op.clock||{}))continue;   // ADR-0734: tombstone beats a stale add
-          if(wd)delete wd._del;if(!byId(sh.id))_sh().push(clone(sh));}_sz();
-          if(op.wc)for(const[id,w]of Object.entries(op.wc))_wc()[id]=clone(w);}   // ADR-0721: del/clear undo-wire carries the sender's wclock restore — apply it or later LWW diverges
+        if(forward){const exs=[];for(const sh of op.shapes){const wd=_wc()[sh.id];if(wd&&wd._del&&clockNewer(wd._del,op.clock||{}))continue;   // ADR-0734: tombstone beats a stale add
+          if(wd)delete wd._del;if(!byId(sh.id))_sh().push(clone(sh));_pu(exs,sh.id)}_sz();
+          if(op.wc)for(const[id,w]of Object.entries(op.wc))_wc()[id]=clone(w);for(const id of exs)_existMark(id,op.clock)}   // ADR-0721: del/clear undo-wire carries the sender's wclock restore — apply it or later LWW diverges
         else{for(const sh of op.shapes){const cur=byId(sh.id);if(cur&&cur.locked)continue;   // ADR-0713
           const i=_idIdx(sh.id);if(i>=0)_sh().splice(i,1);_sdl(sh.id);_wc()[sh.id]={_del:op.clock};_psc(sh.id);}_selR(op);const fx=this._remoteDelConnFix({op:'del',shapes:op.shapes});if(fx)for(const p of fx)_oa(byId(p.id),p.patch);}   // ADR-0734/0759
         break;}
@@ -1699,18 +1732,19 @@ const Store={
             _wc()[sh.id]={_del:op.clock};   // ADR-0734
             _psc(sh.id);                     // ADR-0424/0427
           }
-          if(_ok(_wc()).length>8192){const t={};for(const[id,w]of Object.entries(_wc()))if(w._del)t[id]={_del:w._del};state.wclock=t}   // ADR-0734/0738: cap keeps tombs — prop clocks self-heal, existence doesn't
+          if(_ok(_wc()).length>8192){const t={};for(const[id,w]of Object.entries(_wc())){const k={};if(w._del)k._del=w._del;if(w._add)k._add=w._add;if(_ln(_ok(k)))t[id]=k}state.wclock=t}   // ADR-0734/0738/0790: cap keeps both existence registers — prop clocks self-heal, existence doesn't
           // connector clears after shapes are gone
           if(op.connClears){for(const p of op.connClears){const sh=byId(p.id);if(sh&&!sh.locked){const pt={},pb=p.before||{};for(const e of['a','b'])if(pb[e]!=null&&!(byId(pb[e])||{}).locked){const x=e==='a'?['x1','y1']:['x2','y2'];pt[e]=null;pt[e+'F']=null;pt[x[0]]=p.after[x[0]];pt[x[1]]=p.after[x[1]]}_oa(sh,pt)}}}   // ADR-0760
           const fx=this._remoteDelConnFix(op);if(fx)for(const p of fx)_oa(byId(p.id),p.patch);   // ADR-0758: gap-bound conns — same scan peers run
         }else{
           // ADR-0547: forward skipped locked shapes —
           // ADR-0551: re-resolve parked img refs (else stale placeholder).
-          for(const sh of op.shapes)if(!byId(sh.id))_sh().push(Net._attachShape(clone(sh)));
+          const restored=[];for(const sh of op.shapes)if(!byId(sh.id)){_sh().push(Net._attachShape(clone(sh)));_pu(restored,sh.id)}
           _sz();
           // connector binds restored after shapes are back
           if(op.connClears)for(const p of op.connClears){const sh=byId(p.id);if(sh&&!sh.locked)_oa(sh,p.before)}
           if(op.wc)for(const [id,w] of Object.entries(op.wc))_wc()[id]=clone(w);
+          for(const id of restored)_existMark(id,op.clock);   // the restore itself is the newest existence write
           _selR(op);
         }
         break;}
@@ -1747,7 +1781,7 @@ const Store={
         break;}
       case 'clear':{
         if(forward){if(op.clock)state._lastRep=op.clock;const wc0=state.wclock||{},dead=_sh().map(s=>s.id);_sh().length=0;_scl();state.wclock={};for(const id of dead)_wc()[id]={_del:op.clock};for(const[id,w]of Object.entries(wc0))if(w._del)_wc()[id]={_del:clockNewer(w._del,op.clock)?w._del:op.clock};_pcC();}   // ADR-0626/0736
-        else{for(const s of op.shapes)if(!byId(s.id))_sh().push(Net._attachShape(clone(s)));_sz();if(op.wc)for(const[id,w]of Object.entries(op.wc))_wc()[id]=clone(w);_selR(op);}   // ADR-0723
+        else{const restored=[];for(const s of op.shapes)if(!byId(s.id)){_sh().push(Net._attachShape(clone(s)));_pu(restored,s.id)}_sz();if(op.wc)for(const[id,w]of Object.entries(op.wc))_wc()[id]=clone(w);_selR(op);for(const id of restored)_existMark(id,op.clock)}   // ADR-0723
         break;}
       case 'replace':{
         // Whole-board swap (shared-link import). Rev
@@ -1763,6 +1797,7 @@ const Store={
         if(forward&&op.afterWc)state.wclock=clone(op.afterWc);
         if(!forward&&op.wc)state.wclock=clone(op.wc);
         if(forward){const inN=_sT(next.map(s=>s.id));for(const id of old0)if(!inN.has(id))_wc()[id]={_del:op.clock};for(const[id,w]of Object.entries(wc0))if(w._del&&(clockNewer(w._del,op.clock)||!inN.has(id)))_wc()[id]={_del:clockNewer(w._del,op.clock)?w._del:op.clock}}   // ADR-0736
+        for(const sh of next)if(byId(sh.id))_existMark(sh.id,op.clock);   // the applied swap is itself an existence write for every surviving member
         if(forward)_pgAdopt(op.pages,op.curPg);else _pgAdopt(op.beforePages,op.beforeCurPg);   // ADR-0646: the swap carries the page set
         if(!forward)_selR(op);
         break;}
@@ -1775,7 +1810,7 @@ const Store={
             const at=_iN(op.i)&&_fin(op.i)?_max(0,_min(op.i|0,_ln(state.pages))):_ln(state.pages);
             state.pages.splice(at,0,{id:op.id,name:op.name!=null?op.name:'?',nts:0});
           }}
-          if(_iA(op.shapes)){for(const sh of op.shapes){const wd=_wc()[sh.id];if(wd&&wd._del&&clockNewer(wd._del,op.clock||{}))continue;if(wd)delete wd._del;if(!byId(sh.id)){const c2=Net._attachShape(clone(sh));c2.pg=op.id;_sh().push(c2)}}_sz()}   // ADR-0650/0708/0734/0735
+          if(_iA(op.shapes)){for(const sh of op.shapes){const wd=_wc()[sh.id];if(wd&&wd._del&&clockNewer(wd._del,op.clock||{}))continue;if(wd)delete wd._del;if(!byId(sh.id)){const c2=Net._attachShape(clone(sh));c2.pg=op.id;_sh().push(c2)}_existMark(sh.id,op.clock)}_sz()}   // ADR-0650/0708/0734/0735
         }else{
           // ADR-0724: purge by CURRENT membership via _pgDel2, not op.shapes — a shape
           // that acquired pg=op.id after the commit (a peer's add on that page)
@@ -1813,9 +1848,10 @@ const Store={
         }else{
           if(!state.pages)state.pages=[];   // heal
           state.pages.splice(_min(op.i!=null?op.i:_ln(state.pages),_ln(state.pages)),0,{id:op.id,name:op.name!=null?op.name:'?',nts:0});
-          for(const sh of op.shapes||[]){const cur=byId(sh.id);if(!cur)_sh().push(Net._attachShape(clone(sh)));else if(sh.locked){if(sh.pg==null)delete cur.pg;else cur.pg=sh.pg}}
+          const restored=[];for(const sh of op.shapes||[]){const cur=byId(sh.id);if(!cur){_sh().push(Net._attachShape(clone(sh)));_pu(restored,sh.id)}else if(sh.locked){if(sh.pg==null)delete cur.pg;else cur.pg=sh.pg}}
           _sz();
           if(op.wc)for(const[id,w]of Object.entries(op.wc))_wc()[id]=clone(w);   // ADR-0722: restore member clocks — del backward parity
+          for(const id of restored)_existMark(id,op.clock);
           _selR(op);
           if(op.connClears)for(const p of op.connClears){const sh=byId(p.id);if(sh&&!sh.locked)_oa(sh,p.before)}   // ADR-0707/0711: re-bind the endpoints the forward cleared — del-backward locked parity (a connector locked between del and undo must not be written)
           switchPage(op.id);   // ADR-0663: undo lands back on the restored page — _pgDel only deletes the viewed page, so the undo's natural view is where the deletion happened (_pgFollow skips pageDel on purpose)
@@ -8469,6 +8505,19 @@ const Net={
         // shapes — merging it re-adds what the winning swap removed (an equal marker
         // is the same generation, not stale; only a newer local marker rejects it).
         if(msg.rep&&validClock(msg.rep)&&state._lastRep&&clockNewer(state._lastRep,msg.rep))break;
+        // Adopt existence clocks before tombstones: newer re-adds win, winning
+        // tombs remove stale reload copies as convergence writes, not undoable edits.
+        let exDirty=false;
+        if(_iA(msg.ops))for(const op of _s0(msg.ops,SHARE_MAX_SHAPES)){
+          const id=op&&op.shape&&op.shape.id;
+          if(op&&op.op==='add'&&_idMeta(id)&&op.wc&&_iO(op.wc)&&validClock(op.wc._add)&&_existMark(id,op.wc._add))exDirty=true;
+        }
+        let tombDirty=false;
+        if(msg.dlt&&_iO(msg.dlt)){
+          let dn=0;
+          for(const id of _ok(msg.dlt)){if(++dn>SHARE_MAX_SHAPES)break;if(this._mergeSnapshotTomb(id,msg.dlt[id]))tombDirty=true}
+        }
+        if(exDirty||tombDirty){_md(!0);_ru();_ps()}
         if(_nS()===0)this._applySnapshot(msg);
         // Already have shapes: merge — adopt only shapes we don't have yet.
         // Restrict to 'add' ops: _snapshotMsg() only
@@ -8536,7 +8585,32 @@ const Net={
     const slim=this._slimShapes(ops.map(o=>o.shape),_mP());
     ops.forEach((o,i)=>o.shape=slim[i]);
     this._flushImgOuts();
-    return {k:'snapshot',shapes:slim,ops,peer:_pi(),name:_dn(),nameTs:_nameTs,namePeer:_namePeer,rep:state._lastRep,pages:state.pages};   // ADR-0646/0740
+    // Absence is information too: carry winning delete tombstones, or a reloaded
+    // peer's pre-delete copy has no evidence capable of removing it.
+    const dlt={};for(const[id,w]of Object.entries(_wc()))if(w&&validClock(w._del))dlt[id]=clone(w._del);
+    const msg={k:'snapshot',shapes:slim,ops,peer:_pi(),name:_dn(),nameTs:_nameTs,namePeer:_namePeer,rep:state._lastRep,pages:state.pages};   // ADR-0646/0740
+    if(_ln(_ok(dlt)))msg.dlt=dlt;
+    return msg;
+  },
+  // Merge a snapshot tomb as an existence write. Winning tombs route through del
+  // for connector/selection cleanup; absent ids keep the tomb for the next reload.
+  _mergeSnapshotTomb(id,c){
+    if(!_idMeta(id)||!validClock(c))return false;
+    _seeTs(c);
+    const cur=_wc()[id];
+    if(cur&&cur._del&&!clockNewer(c,cur._del))return false;
+    const sh=byId(id);
+    if(sh){
+      if(sh.locked)return false;   // live remote del parity: local lock protection wins
+      const ac=_existClock(cur);
+      if(ac&&!clockNewer(c,ac))return false;
+      Store._apply({op:'del',shapes:[{id}],clock:clone(c)},true);
+      return true;
+    }
+    const ac0=_existClock(cur);
+    if(ac0&&!clockNewer(c,ac0))return false;
+    state.wclock[id]={_del:clone(c)};
+    return true;
   },
   // ADR-0058: merge one snapshot add-op. Unkno
   // (unchanged); known shape → per-property LW
@@ -8555,6 +8629,7 @@ const Net={
     for(const k in rw){
       const rc=rw[k];
       if(!validClock(rc))continue;
+      _seeTs(rc);
       // ADR-0372: gate the merged VALUE too — befo
       // LWW-merge {x:NaN, pts:'bad', id:'x', __pro
       // shape (render NaN / drawPen crash / id-ind
@@ -8595,8 +8670,10 @@ const Net={
     // Validate snapshot shapes before adopting
     const shapes=msg.shapes;
     if(!_iA(shapes))return;
-    const valid=_s0(shapes,SHARE_MAX_SHAPES).map(s=>this._attachShape(s)).filter(s=>validShape(s)&&!(_wc()[s.id]||{})._del);   // ADR-0474/0735
+    const valid=_s0(shapes,SHARE_MAX_SHAPES).map(s=>this._attachShape(s)).filter(s=>validShape(s)&&!_tombWins(_wc()[s.id]));   // ADR-0474/0735/0790
+    const wcBy=_mP();if(_iA(msg.ops))for(const op of _s0(msg.ops,SHARE_MAX_SHAPES))if(op&&op.op==='add'&&op.shape&&_idMeta(op.shape.id)&&op.wc&&_iO(op.wc))wcBy.set(op.shape.id,op.wc);
     _rs(clone(valid));   // ADR-0009
+    for(const s of valid)if(wcBy.has(s.id))_adoptWc(s.id,wcBy.get(s.id));   // ADR-0790: an empty receiver needs the same existence/property clocks the merge path adopts
     _sz();
     _pgAdopt(msg.pages,state.curPg);   // ADR-0672: curPg is a LOCAL view filter — a re-sync must not yank the view to the sender's page
     if(_iS(msg.name)&&(_iN(msg.nameTs)?_fin(msg.nameTs)&&_nameWin(msg.nameTs,_iS(msg.namePeer)?msg.namePeer:''):!0)){if(_iN(msg.nameTs)&&_fin(msg.nameTs))_nameTs=msg.nameTs;if(_idOK(msg.namePeer))_namePeer=msg.namePeer;_setDocName(_s80(msg.name));}   // ADR-0618/0699/0780
@@ -8945,19 +9022,19 @@ const Persist={
     if(!this.db)return false;
     try{
       const tx=_trx(this.db,[DB_STORE,DB_IMG_STORE],_RW);
-      const imgs=_oS(tx,DB_IMG_STORE);
-      const kv=await reqDone(imgs.getAll()),ks=await reqDone(imgs.getAllKeys());
+      const imgs=_oS(tx,DB_IMG_STORE),docs=_oS(tx,DB_STORE);
+      const rqV=imgs.getAll(),rqK=imgs.getAllKeys(),rqP=docs.get(DOC_KEY+':prev');
+      const[kv,ks,prev]=await Promise.all([reqDone(rqV),reqDone(rqK),reqDone(rqP)]);
       const stored=new Map(ks.map((k,i)=>[k,kv[i]]));
       // ADR-0031: strip image bytes from the doc record into content-hash
       // blobs — doc + :prev share one copy; autosave clones stay small.
       const{slim,puts}=_imgSlim(_sh(),stored);
       for(const[k,d]of puts)imgs.put(d,k);
       // GC: drop blobs neither the live doc nor th
-      const prev=await reqDone(_oS(tx,DB_STORE).get(DOC_KEY+':prev'));
       const live=_sT(slim.filter(s=>s.img).map(s=>s.img));
       if(prev&&_iA(prev.shapes))for(const s of prev.shapes)if(s.img)live.add(s.img);
       for(const k of stored.keys())if(!live.has(k))imgs.delete(k);
-      _oS(tx,DB_STORE).put({
+      docs.put({
         v:V,
         shapes:slim,
         viewport:_vp(),
@@ -9000,7 +9077,8 @@ const Persist={
       }
       // Validate like the other intake paths (impo
       // adopt malformed shapes from IDB (corruptio
-      _rs(shapes.filter(validShape));   // ADR-0009
+      const dwc=d.wc&&_iO(d.wc)?d.wc:null;
+      _rs(shapes.filter(s=>validShape(s)&&!(dwc&&_tombWins(dwc[s.id]))));   // ADR-0009/0790
       _pgAdopt(d.pages,d.curPg);   // ADR-0646
       if(d.viewport&&_fin(+d.viewport.x)&&_fin(+d.viewport.y)&&_fin(+d.viewport.zoom)&&d.viewport.zoom>0){
         // Clamp zoom to the invariant [MIN_ZOOM,MAX_

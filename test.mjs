@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 555 * 1024;   // wave5-board16: stroke-padding-correct scaling needs ~0.5KB — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 560 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (555KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (560KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -1499,7 +1499,7 @@ const checks = [
     html.includes("REMOTE_OPS:_sT(['add','addMany','del','upd','move','group','ungroup','zorder','align','style','resize','replace','pageAdd','pageDel','pageName','beautify'])")],
   // v1.7.48/ADR-0474: _applySnapshot caps at SHARE_MAX_SHAPES — a 500-op cap truncated boards >500 shapes
   ['_applySnapshot: SHARE_MAX_SHAPES cap on snapshot shapes (board-size bound, DoS-bounded by the 24MB join cap)',
-    html.includes("const valid=_s0(shapes,SHARE_MAX_SHAPES).map(s=>this._attachShape(s)).filter(s=>validShape(s)&&!(_wc()[s.id]||{})._del);")],
+    html.includes("const valid=_s0(shapes,SHARE_MAX_SHAPES).map(s=>this._attachShape(s)).filter(s=>validShape(s)&&!_tombWins(_wc()[s.id]));")],
   // v1.7.48: sticky shadow set before fill (renders correctly)
   ['sticky note shadow set before fill (not after)',
     html.includes("c.shadowColor='rgba(0,0,0,.08)';c.shadowBlur=8;c.shadowOffsetY=2;\n      _bp(c);roundRect(")],
@@ -1683,12 +1683,15 @@ function makeFakeIdb(){
     const tx={oncomplete:null,onerror:null,onabort:null,
       objectStore(name){if(!overlay.has(name))overlay.set(name,new Map());const ov=overlay.get(name);return{
         get(key){const rq={onsuccess:null,onerror:null};
+          if(db.onRequest)db.onRequest(name,'get',key);
           queueMicrotask(()=>{rq.result=readMap(name).get(key);rq.onsuccess&&rq.onsuccess();});
           return rq;},
         getAll(){const rq={onsuccess:null,onerror:null};
+          if(db.onRequest)db.onRequest(name,'getAll');
           queueMicrotask(()=>{rq.result=[...readMap(name).values()];rq.onsuccess&&rq.onsuccess();});
           return rq;},
         getAllKeys(){const rq={onsuccess:null,onerror:null};
+          if(db.onRequest)db.onRequest(name,'getAllKeys');
           queueMicrotask(()=>{rq.result=[...readMap(name).keys()];rq.onsuccess&&rq.onsuccess();});
           return rq;},
         put(val,key){ov.set(key,val);},
@@ -7216,6 +7219,63 @@ try {
     state._lastTs=0; B.state._lastTs=0;
     console.log('  ✓ ADR-0735: snapshot-adopt tomb filter + del-first ordering + pageAdd tomb-clear parity');
 
+    // wave5-board27: save/reload mixed with unsaved sync state. A tab that reloads
+    // from the last IDB record can be NEWER than the record in another tab: deletion
+    // tombstones live in memory, but a snapshot carried only present shapes, so absence
+    // could never heal the reloaded peer and the stale shape was eventually saved back.
+    reset(A); reset(B);
+    const rwv={id:'rwDel27',type:'rect',x:0,y:0,w:10,h:10,z:1};
+    A.state.shapes.push(cp(rwv)); B.state.shapes.push(cp(rwv)); A._invalidateGrid(); B._invalidateGrid(); A.sortZ(); B.sortZ();
+    A.Net.broadcast=()=>{}; B.Net.broadcast=()=>{};   // the reloaded tab missed the live del op
+    A.Store.commit({op:'del',shapes:[cp(rwv)]});
+    // B models the post-reload tab: the pre-delete IDB record is present, the unsaved tomb is gone.
+    B.state.shapes=[cp(rwv)]; B.state.wclock={}; B._invalidateGrid(); B.sortZ();
+    const snapDelA=A.Net._snapshotMsg(),snapStaleB=B.Net._snapshotMsg();
+    assert.ok(snapDelA.dlt&&snapDelA.dlt.rwDel27,'wave5-board27: snapshot carries delete tombstones for absent shapes');
+    B.state._lastTs=0;
+    B.Net._onRecv(cp(snapDelA)); A.Net._onRecv(cp(snapStaleB));
+    assert.ok(B.state._lastTs>=snapDelA.dlt.rwDel27.ts,'wave5-board27: observed snapshot tombstones raise the local monotonic-clock floor');
+    assert.ok(!B.state.shapes.find(s=>s.id==='rwDel27'),'wave5-board27: reloaded stale shape is removed by the snapshot tombstone');
+    assert.ok(B.state.wclock.rwDel27&&B.state.wclock.rwDel27._del,'wave5-board27: reloaded peer records the tombstone durably');
+    assert.ok(!A.state.shapes.find(s=>s.id==='rwDel27'),'wave5-board27: up-to-date peer does not resurrect the stale shape');
+    assert.deepStrictEqual(A.state.shapes.map(s=>s.id),B.state.shapes.map(s=>s.id),'wave5-board27: deletion converges after snapshot exchange');
+
+    // Existence is a register, not removal-always-wins: a NEWER add/restore of the same
+    // id must survive an older tombstone and must also heal the still-deleted peer through
+    // snapshot metadata (the snapshot op's own ts:0 clock cannot perform that ordering).
+    reset(A); reset(B);
+    A.state.shapes.push(cp(rwv)); B.state.shapes.push(cp(rwv)); A._invalidateGrid(); B._invalidateGrid(); A.sortZ(); B.sortZ();
+    A.Store.commit({op:'del',shapes:[cp(rwv)]});
+    const tomb27=cp(A.state.wclock.rwDel27._del);
+    B.state.shapes.length=0; B.state.wclock={rwDel27:{_del:cp(tomb27)}}; B._invalidateGrid();
+    B.Net._onRecv({k:'op',op:{op:'add',shape:cp(rwv),clock:{peer:'peerB',seq:7,ts:tomb27.ts+1000}}});
+    assert.ok(!!B.state.shapes.find(s=>s.id==='rwDel27'),'wave5-board27 precondition: newer add wins locally over the tomb');
+    const snapTombA=A.Net._snapshotMsg(),snapReaddB=B.Net._snapshotMsg();
+    A.Net._onRecv(cp(snapReaddB)); B.Net._onRecv(cp(snapTombA));
+    assert.ok(!!A.state.shapes.find(s=>s.id==='rwDel27'),'wave5-board27: newer re-add heals the deleted peer through a snapshot');
+    assert.ok(!!B.state.shapes.find(s=>s.id==='rwDel27'),'wave5-board27: older tombstone does not delete the newer re-add');
+    assert.ok(A.state.wclock.rwDel27&&A.state.wclock.rwDel27._add&&!A.state.wclock.rwDel27._del,'wave5-board27: healed peer records the winning existence clock');
+    assert.deepStrictEqual(A.state.shapes.map(s=>s.id),B.state.shapes.map(s=>s.id),'wave5-board27: re-add converges after snapshot exchange');
+    assert.ok(!validRemotePayload({op:'add',shape:cp(rwv),wc:JSON.parse('{"__proto__":{"peer":"p","seq":1,"ts":1}}')}),'wave5-board27: flat wc rejects prototype-pollution keys');
+    assert.doesNotThrow(()=>B.Net._onRecv({k:'snapshot',peer:'peerX',shapes:[],ops:[{op:'add',shape:cp(rwv),wc:null,clock:{peer:'peerX',seq:'snap:rwDel27',ts:0,_snap:true}}],dlt:null}),'wave5-board27: null wc/dlt metadata is ignored without crashing');
+    const wcp27=Object.getPrototypeOf(B.state.wclock);
+    B.Net._onRecv({k:'snapshot',peer:'peerX',shapes:[],ops:[],dlt:JSON.parse('{"__proto__":{"peer":"p","seq":1,"ts":1}}')});
+    assert.strictEqual(Object.getPrototypeOf(B.state.wclock),wcp27,'wave5-board27: dlt cannot prototype-pollute wclock');
+
+    // The empty-board fast path must carry the same clocks as the merge path:
+    // pre-ADR-0790 persisted boards often have property clocks but no `_add` yet,
+    // and those clocks are the fallback evidence that the shape existed recently.
+    reset(A); reset(B);
+    A.state.shapes.push(cp(rwv)); A._invalidateGrid(); A.sortZ();
+    A.state.wclock[rwv.id]={x:{peer:'peerA',seq:1,ts:20}};
+    B.Net._onRecv(cp(A.Net._snapshotMsg()));
+    assert.ok(B.state.wclock[rwv.id]&&B.state.wclock[rwv.id].x&&B.state.wclock[rwv.id].x.ts===20,'wave5-board27: empty-board snapshot adoption retains per-property clocks');
+    B.Net._onRecv({k:'snapshot',peer:'peerX',shapes:[],ops:[],dlt:{[rwv.id]:{peer:'peerX',seq:1,ts:10}}});
+    assert.ok(!!B.state.shapes.find(s=>s.id===rwv.id),'wave5-board27: direct-adopted property clock rejects an older tombstone');
+    B.Net._onRecv({k:'snapshot',peer:'peerX',shapes:[],ops:[],dlt:{[rwv.id]:{peer:'peerX',seq:2,ts:30}}});
+    assert.ok(!B.state.shapes.find(s=>s.id===rwv.id),'wave5-board27: direct-adopted property clock still yields to a newer tombstone');
+    console.log('  ✓ wave5-board27: snapshot tombstones heal reload/delete divergence; newer re-adds win through existence clocks (17 asserts)');
+
     // ADR-0736: clear/'replace' wiped wclock WHOLESALE — including tombstones —
     // so a stale in-flight 'add' could resurrect a shape the swap just removed,
     // and a receiver tomb newer than the swap clock was lost entirely.
@@ -7258,13 +7318,19 @@ try {
 
     // ADR-0738: the 8192 wclock flood cap used to wipe EVERYTHING — tombs
     // included — reopening stale-add resurrection under adversarial flood.
-    // Keep {_del} entries; prop clocks self-heal via later writes.
+    // Keep existence entries; prop clocks self-heal via later writes.
     reset(A); reset(B);
     B.state.wclock.tk1={_del:{peer:'peerX',seq:1,ts:100}};
+    const capLive={id:'capLive',type:'rect',x:0,y:0,w:10,h:10,z:1};
+    B.state.shapes.push(cp(capLive));B._invalidateGrid();B.sortZ();
+    B.state.wclock.capLive={_add:{peer:'peerB',seq:1,ts:150},x:{peer:'peerB',seq:1,ts:140}};
     for(let i=0;i<8192;i++)B.state.wclock['f'+i]={x:{peer:'peerY',seq:i,ts:1}};
     B.Net._onRecv({k:'op',op:{op:'del',shapes:[{id:'none',type:'rect',x:0,y:0,w:1,h:1,z:1}],clock:{peer:'peerA',seq:1,ts:2}}});
     assert.ok(B.state.wclock.tk1&&B.state.wclock.tk1._del.ts===100,'ADR-0738: flood cap preserves delete tombstones');
     assert.ok(!B.state.wclock.f0,'ADR-0738: flood cap drops self-healing prop clocks');
+    assert.ok(B.state.wclock.capLive&&B.state.wclock.capLive._add&&B.state.wclock.capLive._add.ts===150,'ADR-0738/0790: flood cap preserves live-existence clocks');
+    B.Net._onRecv({k:'snapshot',peer:'peerX',shapes:[],ops:[],dlt:{capLive:{peer:'peerX',seq:1,ts:100}}});
+    assert.ok(!!B.state.shapes.find(s=>s.id==='capLive'),'ADR-0738/0790: post-cap existence clock rejects an older snapshot tomb');
     B.Net._onRecv({k:'op',op:{op:'add',shape:{id:'tk1',type:'rect',x:0,y:0,w:10,h:10,z:1},clock:{peer:'peerX',seq:2,ts:50}}});
     assert.ok(!B.state.shapes.find(s=>s.id==='tk1'),'ADR-0738: post-cap tomb still drops a stale add');
     state._lastTs=0; B.state._lastTs=0;
@@ -12176,6 +12242,43 @@ try {
     console.log('  ✓ Persist ADR-0031: img ref separation, doc/:prev dedup, GC, attach round-trip, collision chain, inline threshold (v1.7.89)');
   }
 
+  // wave5-board27: autosave read/write interleaving must not persist a mixed
+  // generation. The fake hook fires exactly when save() reads DOC_KEY+':prev';
+  // in the old sequential read shape that point sits AFTER _imgSlim captured the
+  // shape list but BEFORE the doc put, so deleting here used to write shape+tomb
+  // together — a reload then resurrected the deleted shape.
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+    const origDb=Persist.db,fakeDb=makeFakeIdb();
+    Persist.db=fakeDb;
+    try{
+      const rsh=Shape.make('rect',{x:0,y:0,w:10,h:10});
+      state.shapes=[rsh];_invalidateGrid();
+      let raced=false;
+      fakeDb.onRequest=(store,op,key)=>{
+        if(op==='get'&&key===DOC_KEY+':prev'&&!raced){
+          raced=true;
+          state.shapes=[];_invalidateGrid();
+          state.wclock[rsh.id]={_del:{peer:'peerT',seq:1,ts:123}};
+        }
+      };
+      assert.strictEqual(await Persist.save(),true,'wave5-board27: racing autosave transaction itself succeeds');
+      assert.strictEqual(raced,true,'wave5-board27: probe really interleaves the delete inside the save read/write window');
+      const rec=fakeDb._stores.get('docs').get(DOC_KEY);
+      const present=!!(rec&&rec.shapes||[]).find(s=>s.id===rsh.id),tomb=!!(rec&&rec.wc&&rec.wc[rsh.id]&&rec.wc[rsh.id]._del);
+      assert.ok(tomb,'wave5-board27: the interleaved delete clock is durable');
+      assert.ok(!(present&&tomb),'wave5-board27: autosave never persists a shape together with its newer delete tombstone');
+
+      const mixedClock={peer:'peerT',seq:2,ts:200};
+      fakeDb._stores.get('docs').set(DOC_KEY,{v:_codeVer,shapes:[JSON.parse(JSON.stringify(rsh))],wc:{[rsh.id]:{_del:mixedClock}},viewport:{x:0,y:0,zoom:1},docName:'race',savedAt:1});
+      state.shapes=[];_invalidateGrid();state.wclock={};
+      await Persist.load();
+      assert.ok(!state.shapes.find(s=>s.id===rsh.id),'wave5-board27: load drops a shape shadowed by its persisted delete tombstone');
+      assert.ok(state.wclock[rsh.id]&&state.wclock[rsh.id]._del,'wave5-board27: load retains the shadowing tombstone after dropping the stale shape');
+    }finally{fakeDb.onRequest=null;Persist.db=origDb;state.shapes=[];_invalidateGrid();state.wclock={};}
+    console.log('  ✓ wave5-board27: autosave read/write interleaving cannot persist mixed shape+tomb generations');
+  }
+
   // wave5-board6 probe: autosave failure visibility. Two failure classes matter:
   // (1) an opened db whose write transaction aborts (quota/disk), and (2) IndexedDB
   // being unavailable at boot (blocked/private storage). The first already toasts;
@@ -14985,7 +15088,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1950; // prev 1943 + 7 partial-group align atomicity regression asserts (wave5-board25)
+  pass += 1975; // prev 1950 + 25 save/reload race regression asserts (wave5-board27)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
