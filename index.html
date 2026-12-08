@@ -5685,6 +5685,7 @@ function beginText(wp){
   const s=_smk('text',{x:sp.x,y:sp.y,w:120,h:24,text:'',fontSize:_st().fontSize||16});   // ADR-0180
   _cOp({op:'add',shape:s});
   openTextEditor(s,true);
+  _ss([s.id]);
   pickTool('select');
 }
 // ADR-0105: ⌘Enter inside a sticky's editor chains the next note — commit
@@ -5782,6 +5783,7 @@ function openTextEditor(s,isNew){
   ta.className='text-overlay';
   const origText=_txx(s)||'';
   const orig=clone(s);
+  const nh=_hx(),no=isNew?_hi()[nh]:null,ak=no&&no.op==='add'&&no.shape?.id===s.id;
   ta.value=origText;
   ta.spellcheck=false;
   positionTextEditor(ta,s);
@@ -5813,12 +5815,12 @@ function openTextEditor(s,isNew){
     if(isNew){
       // New text: empty → undo the add; non-empty → patch the add op
       if(!_trm(newText)){
-        Store.undo();
+        if(ak){while(_hx()>=nh)Store.undo()}else Store.undo();
         _hi().length=_hx()+1;
         _ru();
         _syncTextFinalize(s,origText,true);    // peers got the blank add → sync its removal
       }else{
-        _hi()[_hx()].shape=clone(s);
+        if(ak)_oa(no.shape,{text:_txx(s),w:s.w,h:s.h});
         _md(!0);_ps();
         _syncTextFinalize(s,origText,false);   // peers got the blank add → sync typed content
       }
