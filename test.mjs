@@ -1668,26 +1668,42 @@ globalThis.innerWidth = 800; globalThis.innerHeight = 600;
 function makeFakeIdb(){
   const stores=new Map();
   const storeFor=n=>{if(!stores.has(n))stores.set(n,new Map());return stores.get(n);};
-  return {_stores:stores,transaction(names){
+  const db={_stores:stores,failWith:null,transaction(names){
+    // Transactional staging: real IndexedDB rolls uncommitted writes back when a
+    // transaction errors/aborts. Reads inside the transaction see base+overlay.
+    const overlay=new Map((Array.isArray(names)?names:[names]).map(n=>[n,new Map()]));
+    const DEL=Symbol('del');
+    const readMap=name=>{
+      const base=storeFor(name),ov=overlay.get(name)||new Map(),out=new Map(base);
+      for(const[k,v]of ov){if(v===DEL)out.delete(k);else out.set(k,v)}
+      return out;
+    };
+    const commit=()=>{for(const[name,ov]of overlay){const store=storeFor(name);
+      for(const[k,v]of ov){if(v===DEL)store.delete(k);else store.set(k,v)}}};
     const tx={oncomplete:null,onerror:null,onabort:null,
-      objectStore(name){const store=storeFor(name);return{
+      objectStore(name){if(!overlay.has(name))overlay.set(name,new Map());const ov=overlay.get(name);return{
         get(key){const rq={onsuccess:null,onerror:null};
-          queueMicrotask(()=>{rq.result=store.get(key);rq.onsuccess&&rq.onsuccess();});
+          queueMicrotask(()=>{rq.result=readMap(name).get(key);rq.onsuccess&&rq.onsuccess();});
           return rq;},
         getAll(){const rq={onsuccess:null,onerror:null};
-          queueMicrotask(()=>{rq.result=[...store.values()];rq.onsuccess&&rq.onsuccess();});
+          queueMicrotask(()=>{rq.result=[...readMap(name).values()];rq.onsuccess&&rq.onsuccess();});
           return rq;},
         getAllKeys(){const rq={onsuccess:null,onerror:null};
-          queueMicrotask(()=>{rq.result=[...store.keys()];rq.onsuccess&&rq.onsuccess();});
+          queueMicrotask(()=>{rq.result=[...readMap(name).keys()];rq.onsuccess&&rq.onsuccess();});
           return rq;},
-        put(val,key){store.set(key,val);},
-        delete(key){store.delete(key);},
+        put(val,key){ov.set(key,val);},
+        delete(key){ov.set(key,DEL);},
       };}};
     // Complete on a macrotask: a real IDB transaction stays alive while requests are
     // pending; callers may issue several awaited requests before awaiting txDone.
-    setTimeout(()=>tx.oncomplete&&tx.oncomplete(),0);
+    // failWith models an asynchronous transaction abort (quota/disk/IO), which is
+    // how real IndexedDB write failures surface — put() itself does not throw.
+    if(db.failWith){const err=db.failWith;db.failWith=null;
+      setTimeout(()=>{tx.error=err;tx.onerror&&tx.onerror()},0);
+    }else setTimeout(()=>{commit();tx.oncomplete&&tx.oncomplete()},0);
     return tx;
   }};
+  return db;
 }
 
 // Execute in isolated function scope; export hooks via globalThis
@@ -11762,6 +11778,72 @@ try {
     console.log('  ✓ Persist ADR-0031: img ref separation, doc/:prev dedup, GC, attach round-trip, collision chain, inline threshold (v1.7.89)');
   }
 
+  // wave5-board6 probe: autosave failure visibility. Two failure classes matter:
+  // (1) an opened db whose write transaction aborts (quota/disk), and (2) IndexedDB
+  // being unavailable at boot (blocked/private storage). The first already toasts;
+  // the probe pins that the failure also stays visible in the saved-status instead
+  // of decaying back to a blank/stale "saved" state, and that boot-time unavailability
+  // reaches the user rather than only console.warn.
+  {
+    const host=fakeDoc.getElementById('toasts');
+    const oldAppend=host.appendChild;
+    const pushed=[];
+    host.appendChild=el=>{pushed.push(el);host.lastElementChild=el;};
+    const savedEl=fakeDoc.getElementById('sSaved');
+    const oldSavedText=savedEl.textContent;
+    const origDb=Persist.db;
+    const fakeDb=makeFakeIdb();
+    Persist.db=fakeDb;
+    const snapL=o=>{const m=new Map();for(const k in o._L)m.set(k,o._L[k].slice());return m};
+    const restoreL=(o,m)=>{if(!m)return;for(const k in o._L)delete o._L[k];for(const[k,v]of m)o._L[k]=v};
+    let winL,docL,canvasL,origWarn;
+    try{
+      state.shapes=[Shape.make('rect',{x:0,y:0,w:10,h:10})];_invalidateGrid();
+      state.lastSaveAt=0;savedEl.textContent='';pushed.length=0;
+      fakeDb.failWith=Object.assign(new Error('quota'),{name:'QuotaExceededError'});
+      const failed=await Persist.save();
+      assert.strictEqual(failed,false,'probe: an aborted write transaction makes Persist.save return false');
+      assert.strictEqual(fakeDb._stores.get('docs').has(DOC_KEY),false,'probe: the quota-failed write does not commit the doc record');
+      assert.ok(pushed.length>0,'probe: write failure already reaches UI.toast');
+      assert.ok(/Storage quota|保存容量/.test(pushed[0].textContent||''),'probe: quota failure uses the actionable quota toast');
+      assert.strictEqual(savedEl.textContent,api.I18N.en.saveFailed,'regression: a failed autosave remains visible in the saved-status');
+      const recovered=await Persist.save();
+      assert.strictEqual(recovered,true,'probe: a later transaction can still succeed after one failure');
+      assert.notStrictEqual(savedEl.textContent,api.I18N.en.saveFailed,'regression: a successful save clears the failure status');
+
+      pushed.length=0;savedEl.textContent='';
+      const failingOpen={open(){
+        const r={onsuccess:null,onerror:null,onupgradeneeded:null};
+        queueMicrotask(()=>{r.error=Object.assign(new Error('denied'),{name:'NotAllowedError'});r.onerror&&r.onerror();});
+        return r;
+      }};
+      // A fresh module wires real listeners onto the shared fakes. Snapshot and
+      // restore those listener arrays so this probe does not change the parity of
+      // the later real-keyboard tests (the harness's documented stale-listener trap).
+      winL=snapL(fakeWin);docL=snapL(fakeDoc);canvasL=snapL(canvas);
+      origWarn=console.warn;console.warn=()=>{};
+      const F=fn(
+        fakeWin,fakeDoc,fakeWin.navigator,fakeWin.requestAnimationFrame,
+        failingOpen,fakeWin.URL,setTimeout,clearTimeout,setInterval,clearInterval,
+        fakeWin.getComputedStyle,fakeWin.confirm,fakeWin.alert,Blob,fakeWin,fakeWin,fakeWin.localStorage,
+        fakeWin.location,fakeWin.history,fakeWin.screen,fakeWin.BroadcastChannel
+      );
+      await new Promise(r=>setTimeout(r,0));
+      console.warn=origWarn;restoreL(fakeWin,winL);restoreL(fakeDoc,docL);restoreL(canvas,canvasL);
+      assert.strictEqual(F.Persist.db,null,'probe: boot open failure leaves Persist.db null');
+      assert.strictEqual(F.Persist.failed,true,'regression: boot open failure records persistence as unavailable');
+      assert.ok(pushed.some(el=>/save failed|保存失敗/i.test(el.textContent||'')),'regression: boot open failure reaches the user with a save-failure toast');
+      assert.strictEqual(savedEl.textContent,api.I18N.en.saveFailed,'regression: boot open failure is persistently visible in the saved-status');
+      const silentSave=await F.Persist.save();
+      assert.strictEqual(silentSave,false,'probe: save with no db resolves false rather than silently undefined');
+    }finally{
+      Persist.db=origDb;host.appendChild=oldAppend;savedEl.textContent=oldSavedText;
+      state.shapes=[];_invalidateGrid();state.lastSaveAt=0;if(origWarn)console.warn=origWarn;
+      restoreL(fakeWin,winL);restoreL(fakeDoc,docL);restoreL(canvas,canvasL);
+    }
+    console.log('  ✓ Persist failure visibility: write abort stays in status, boot-unavailable is user-visible, recovery clears (wave5-board6)');
+  }
+
   // v1.7.92 (ADR-0034): iterative index-range _rdp must return identical output to
   // the classic recursive RDP it replaced — same points kept, same order.
   {
@@ -14410,7 +14492,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1843; // prev 1816 + 7 image-intake invariant regression asserts + 3 SVG-linked-shape export asserts + 9 conversion-overflow intake asserts + 4 unpaged .board-paste pg hygiene regression asserts + 4 page-scoped-clear connClears undo/persistence regression asserts
+  pass += 1855; // prev 1843 + 12 autosave-failure visibility regression asserts (wave5-board6)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
