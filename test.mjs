@@ -9797,6 +9797,33 @@ try {
     console.log('  ✓ doAlign: frame children move with frame (parity with drag/nudge); undo restores');
   }
 
+  // wave5-board14: a frame can itself belong to a group. Grouping and frame containment
+  // overlap there, so keying the frame by groupId while its children key by frameId split
+  // one connected unit in two: align moved the children away from the frame interior.
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+    const frm=Shape.make('frame',{x:100,y:0,w:200,h:200});
+    const child=Shape.make('rect',{x:140,y:40,w:40,h:40});
+    const mate=Shape.make('rect',{x:500,y:0,w:50,h:50});
+    const ref=Shape.make('rect',{x:0,y:300,w:20,h:20});
+    for(const s of [frm,child,mate,ref])Store.commit({op:'add',shape:s});
+    state.selection=new Set([frm.id,mate.id]);
+    doGroup();
+    state.selection=new Set([frm.id,mate.id,ref.id]);   // child follows only through frame containment
+    doAlign('left');
+    const lf=state.shapes.find(s=>s.id===frm.id),lc=state.shapes.find(s=>s.id===child.id),lm=state.shapes.find(s=>s.id===mate.id);
+    assert.strictEqual(lf.x,0,'doAlign grouped-frame: frame unit moved to the left edge');
+    assert.strictEqual(lm.x,400,'doAlign grouped-frame: grouped mate kept its offset from the frame');
+    assert.strictEqual(lc.x,40,'doAlign grouped-frame: contained child followed the frame');
+    assert.strictEqual(lc.x-lf.x,40,'doAlign grouped-frame: frame/child interior offset preserved');
+    Store.undo();
+    assert.strictEqual(state.shapes.find(s=>s.id===frm.id).x,100,'doAlign grouped-frame undo: frame restored');
+    assert.strictEqual(state.shapes.find(s=>s.id===child.id).x,140,'doAlign grouped-frame undo: child restored');
+    Store.redo();
+    assert.strictEqual(state.shapes.find(s=>s.id===child.id).x,40,'doAlign grouped-frame redo: child follows again');
+    console.log('  ✓ doAlign: grouped frame keeps contents and group mates in one unit; undo/redo restores');
+  }
+
   // v1.7.01: doFlip must mirror frame children with the frame (parity with doAlign)
   // Before fix: selecting a frame + ref and flipping mirrors the frame but leaves its
   // contained children at original positions. After fix: children mirror with the frame.
@@ -14565,7 +14592,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1872; // prev 1866 + 6 duplicate-id paste collision regression asserts (wave5-board13)
+  pass += 1879; // prev 1872 + 7 grouped-frame alignment regression asserts (wave5-board14)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);

@@ -6445,10 +6445,14 @@ function doAlign(dir){
   const frameOf=_frameOf(sel); // childId → frameId (unit key for unitMap)
   _xFS(sel,frameOf)
   // Group+frame-aware: same groupId or inside
-  const unitMap=_mP();
-  for(const s of sel){const k=frameOf.get(s.id)||_gi(s)||s.id;if(!unitMap.has(k))unitMap.set(k,{shapes:[],b:null});unitMap.get(k).shapes.push(s);}
-  for(const u of unitMap.values())u.b=_bA(u.shapes);
-  const units=[...unitMap.values()].filter(u=>u.b);
+  const um=_mP(),P=_mP(),
+    F=x=>{for(;;){const p=P.get(x);if(p==null){P.set(x,x);return x}if(p===x)return x;x=p}},
+    U=(a,b)=>P.set(F(a),F(b));
+  for(const [c,f]of frameOf)U(c,f);
+  for(const s of sel)if(_gi(s))U(s.id,_gi(s));
+  for(const s of sel){const k=F(s.id);if(!um.has(k))um.set(k,{shapes:[],b:null});um.get(k).shapes.push(s)}
+  for(const u of um.values())u.b=_bA(u.shapes);
+  const units=[...um.values()].filter(u=>u.b);
   if(_ln(units)<2)return;
   // Capture before state (full shape clone)
   const beforeSnap=sel.map(clone);
