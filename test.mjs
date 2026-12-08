@@ -8351,6 +8351,37 @@ try {
     console.log('  ✓ _zCommit compaction: full-shape changes + undo restores pre-op order (ADR-0471)');
   }
 
+  {
+    state.shapes.length=0;_invalidateGrid();state.history.length=0;state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.pages=null;state.curPg=null;
+    const zsq=[];
+    for(let i=0;i<5;i++){const zx=Shape.make('rect',{x:i*30,y:0,w:20,h:20});Store.commit({op:'add',shape:zx});zsq.push(zx.id)}
+    const zd=['1','3','7','F','V'];
+    for(let i=0;i<5;i++)byId(zsq[i]).frac='0'.repeat(47)+zd[i];
+    sortZ();
+    const zPre=state.shapes.map(s=>s.id),zMover=zsq[4],zPost=[zMover,...zsq.slice(0,4)];
+    state.selection=new Set([zMover]);
+    doSendBack();
+    const zOp=state.history[state.histIdx];
+    assert.strictEqual(zOp&&zOp.op,'zorder','send-to-back records a zorder op at the compaction boundary');
+    assert.strictEqual(zOp.changes.length,5,'send-to-back at the boundary compacts every grown frac key');
+    assert.deepStrictEqual(state.shapes.map(s=>s.id),zPost,'compaction reindexes the post-move stacking order, not the stale pre-sort array');
+    Store.undo();
+    assert.deepStrictEqual(state.shapes.map(s=>s.id),zPre,'undo restores the pre-compaction stacking order');
+    Store.redo();
+    assert.deepStrictEqual(state.shapes.map(s=>s.id),zPost,'redo restores the compacted post-move stacking order');
+    const zSavedOrder=state.shapes.map(s=>s.id),zDb=makeFakeIdb(),zOrigDb=Persist.db;
+    Persist.db=zDb;
+    try{
+      assert.strictEqual(await Persist.save(),true,'compacted z-order saves for reload');
+      for(const [k,v] of zDb._stores.get('docs'))zDb._stores.get('docs').set(k,JSON.parse(JSON.stringify(v)));
+      for(const [k,v] of zDb._stores.get('imgs'))zDb._stores.get('imgs').set(k,JSON.parse(JSON.stringify(v)));
+      state.shapes=[];_invalidateGrid();
+      await Persist.load();
+      assert.deepStrictEqual(state.shapes.map(s=>s.id),zSavedOrder,'save/load preserves the compacted stacking order');
+    }finally{Persist.db=zOrigDb}
+    console.log('  ✓ repeated send-back compaction preserves z-order through undo/redo and save/load (wave5-board20, 7 asserts)');
+  }
+
   // ADR-0473: oversized frac keys / group ids arriving over the wire are rejected —
   // zorder changes previously took unbounded strings into s.frac, bypassing the
   // 600-char validPatch cap, and group/ungroup gids had no length bound.
@@ -14766,7 +14797,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1902; // prev 1895 + 7 hidden-frame presentation regression asserts (wave5-board19)
+  pass += 1909; // prev 1902 + 7 repeated-send-back compaction regression asserts (wave5-board20)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
