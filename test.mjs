@@ -8988,6 +8988,50 @@ try {
     console.log('  ✓ flip unselected-conn anchor: aF mirror + undo (2 asserts)');
   }
 
+  // wave5-board18: locked bound connectors must not be rewritten by bulk transforms.
+  // The anchor remap paths mutate connectors directly before recording the align op;
+  // _apply's locked gate only protects remote/re-do application, so a locked connector
+  // was changed locally and undo could not restore it (backward skips locked shapes).
+  {
+    const resetLock=()=>{state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.pages=null;state.curPg=null};
+    const pair=()=>{
+      const bx=Shape.make('rect',{x:0,y:0,w:100,h:50});
+      const ar=Shape.make('arrow',{x1:0,y1:25,x2:200,y2:25});
+      ar.a=bx.id;ar.aF={fx:.2,fy:.3};ar.locked=true;
+      Store.commit({op:'add',shape:bx});Store.commit({op:'add',shape:ar});
+      return[bx,ar];
+    };
+    resetLock();
+    const[fb,fa]=pair();
+    state.selection=new Set([fb.id]);
+    doFlip('h');
+    assert.deepStrictEqual(byId(fa.id).aF,{fx:.2,fy:.3},'flip leaves a locked bound connector anchor untouched');
+    Store.undo();
+    assert.deepStrictEqual(byId(fa.id).aF,{fx:.2,fy:.3},'flip undo keeps the locked connector anchor untouched');
+
+    resetLock();
+    const[rb,ra]=pair();
+    state.selection=new Set([rb.id]);
+    doRotate(90);
+    assert.deepStrictEqual(byId(ra.id).aF,{fx:.2,fy:.3},'rotate leaves a locked bound connector anchor untouched');
+    Store.undo();
+    assert.deepStrictEqual(byId(ra.id).aF,{fx:.2,fy:.3},'rotate undo keeps the locked connector anchor untouched');
+
+    resetLock();
+    const[gb,ga]=pair();
+    ptr.dragKind='grot';
+    ptr.gOrig=new Map([[gb.id,JSON.parse(JSON.stringify(byId(gb.id)))]]);
+    ptr.gAnc=new Map([[ga.id,JSON.parse(JSON.stringify(byId(ga.id)))]]);   // stale/mid-gesture anchor map: the drag itself must still gate locked
+    ptr.rotCx=50;ptr.rotCy=25;ptr.rotA0=-90;
+    _grotDrag({x:60,y:25},false);
+    assert.deepStrictEqual(byId(ga.id).aF,{fx:.2,fy:.3},'group rotate leaves a locked bound connector anchor untouched');
+    _grotCommit();
+    const gop=state.history[state.histIdx];
+    assert.ok(gop&&gop.after&&!gop.after.some(p=>p.id===ga.id),'group rotate commit omits the locked connector');
+    ptr.dragKind=null;ptr.gOrig=null;ptr.gAnc=null;ptr.rotA0=null;ptr.gPad=null;
+    console.log('  ✓ locked bound connectors: flip/rotate/grot anchor rewrites skipped (6 asserts)');
+  }
+
   // ADR-0589: transform×anchor coverage — every transform path remaps the
   // position-dependent conn props it owns (source pins; doFlip/doRotate/grot tested above)
   {
@@ -14687,7 +14731,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1889; // prev 1886 + 3 flip 180°↔0° round-trip regression asserts (wave5-board17)
+  pass += 1895; // prev 1889 + 6 locked bound-connector transform regression asserts (wave5-board18)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);

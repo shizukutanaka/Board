@@ -3709,7 +3709,7 @@ function _grotDrag(wp,shift){
   for(const [id,orig] of ptr.gOrig){const sh=byId(id);if(sh)_rotShape(sh,orig,ptr.rotCx,ptr.rotCy,deg);}
   if(ptr.gAnc){const r2=deg*_PI/180,c2=_cos(r2),sn2=_sin(r2);
     for(const [cid,oc] of ptr.gAnc){
-      const sh=byId(cid);if(!sh)continue;
+      const sh=byId(cid);if(!sh||sh.locked)continue;
       for(const [k,fk] of[['a','aF'],['b','bF']]){
         const ob0=ptr.gOrig.get(oc[k]),f0=oc[fk];if(!ob0||!f0)continue;
         const A=byId(oc[k]);if(!A)continue;
@@ -3731,7 +3731,7 @@ function _grotCommit(){
   const after=[...ptr.gOrig.keys()].map(byId).filter(Boolean).map(clone);
   if(_ln(after)){
     const before=after.map(a=>ptr.gOrig.get(a.id));
-    if(ptr.gAnc)for(const [cid,oc] of ptr.gAnc){const sh=byId(cid);if(sh){before.push(oc);after.push(clone(sh));}}
+    if(ptr.gAnc)for(const [cid,oc] of ptr.gAnc){const sh=byId(cid);if(sh&&!sh.locked){before.push(oc);after.push(clone(sh));}}
     if(before.some((b,i)=>_JS(b)!==_JS(after[i]))){
       _rcOp({op:'align',dir:'grot',before,after});
     }
@@ -4239,7 +4239,7 @@ _on(canvas,_PD,e=>{
             // on boxes, and Object.assign restore can only overwrite keys that
             // exist — an absent rotate would stay stale after cancel/undo.
             ptr.gOrig=new Map(sel.filter(_ul).map(s=>{const o=clone(s);if(o.w!=null&&o.rotate==null)o.rotate=0;return[s.id,o]}));
-            ptr.gAnc=_mP();for(const s of _sh())if(_conn(s.type)&&((s.aF&&ptr.gOrig.has(s.a))||(s.bF&&ptr.gOrig.has(s.b))))ptr.gAnc.set(s.id,clone(s));   // ADR-0587
+            ptr.gAnc=_mP();for(const s of _sh())if(_conn(s.type)&&!_lk(s)&&((s.aF&&ptr.gOrig.has(s.a))||(s.bF&&ptr.gOrig.has(s.b))))ptr.gAnc.set(s.id,clone(s));   // ADR-0587
             ptr.rotCx=gr.cx;ptr.rotCy=gr.cy;
             ptr.rotA0=_at2(wp.y-gr.cy,wp.x-gr.cx)*180/_PI;
             ptr.gPad=_max(...sel.map(s=>_szz(s)||2))+16;
@@ -6592,7 +6592,7 @@ function doFlip(axis){
   // ADR-0588: a conn OUTSIDE the selection whose bound shape flipped also needs
   // its fraction mirrored — the bound extent maps fraction f to 1−f across the
   // flip centre, so an unmirrored {0,·} anchor jumps to the opposite edge.
-  const _mC=[];for(const s of _sh())if(_conn(s.type)&&!flipIds.has(s.id)&&((s.aF&&flipIds.has(s.a))||(s.bF&&flipIds.has(s.b))))_mC.push(s);
+  const _mC=[];for(const s of _sh())if(_conn(s.type)&&!_lk(s)&&!flipIds.has(s.id)&&((s.aF&&flipIds.has(s.a))||(s.bF&&flipIds.has(s.b))))_mC.push(s);
   for(const s of _mC){before.push(clone(s));
     if(s.aF&&flipIds.has(s.a)){if(axis==='h')s.aF.fx=1-s.aF.fx;else s.aF.fy=1-s.aF.fy}
     if(s.bF&&flipIds.has(s.b)){if(axis==='h')s.bF.fx=1-s.bF.fx;else s.bF.fy=1-s.bF.fy}
@@ -6682,7 +6682,7 @@ function doRotate(d){
   // fraction lives on the bound shape's (rotated) extent, so pin the anchor
   // at the same material point: orbit+spin it like the shape, re-normalize.
   const selIds=_sT(sel.map(s=>s.id)),extB=_mP();for(const s of sel)extB.set(s.id,_bb(s));
-  const _bC=[];for(const s of _sh())if(_conn(s.type)&&((s.aF&&selIds.has(s.a))||(s.bF&&selIds.has(s.b))))_bC.push(s);
+  const _bC=[];for(const s of _sh())if(_conn(s.type)&&!_lk(s)&&((s.aF&&selIds.has(s.a))||(s.bF&&selIds.has(s.b))))_bC.push(s);
   for(const c of _bC)if(!selIds.has(c.id))before.push(clone(c));
   for(const s of sel){
     if(!_hb(s)){_rotPtsAbout(s,gx,gy,cs,sn);continue}   // ADR-0055: point geometry
