@@ -482,9 +482,12 @@ per-shape プロパティ単位 LWW 時計を同梱し、受信側 `_mergeSnapsh
 ## 回転 (v1.6.62-65 — ソクラテス問答監査)
 
 `shape.rotate` (度) は **全 box 型** (rect/ellipse/sticky/text/image/frame) に適用される。
-pen/line/arrow は点ジオメトリで box 中心が無く回転中心が NaN になるため `doRotate` で除外
-(`s.w!=null` フィルタ)。複数選択回転は選択 bbox 中心で各シェイプを公転 (`doFlip` と同じ
-群中心セマンティクス)、単一選択はその場回転。`,`/`.` キーで ±15°、ロックシェイプは除外。
+pen/line/arrow は `rotate` フィールドを持たず、点ジオメトリ自体を剛体回転する (ADR-0055)。
+`doRotate` の pivot は選択 bbox 中心ではなく、回転と一緒に運ばれる制御点重心とする
+(box は対角2点=中心、pen は全 pts、line/arrow は両端点)。軸平行 bbox 中心は回転後
+envelope の膨らみ方で移動し、+θ/-θ の往復で選択全体が平行移動する欠陥があった
+(wave5-board15)。制御点重心は剛体変換に共変なので往復で元に戻る。`,`/`.` キーで ±15°、
+ロックシェイプは除外。
 
 **ドラッグ回転ハンドル (v1.6.67)**: 単一選択時、`getRotHandle` がシェイプ上辺中央の外側
 (`ROT_OFFSET` 画面px) に回転ノブの世界座標を返す (回転シェイプではノブも公転)。

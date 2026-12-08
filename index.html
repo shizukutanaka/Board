@@ -6670,7 +6670,8 @@ function _rotPtsAbout(s,gx,gy,cs,sn){
 function doRotate(d){
   const sel=_selL(s=>s&&!_lk(s)&&_rotatable(s));
   if(!_ln(sel))return;
-  const bb=_bA(sel),gx=bb.x+bb.w/2,gy=bb.y+bb.h/2; // orbit about group centre, like doFlip
+  let gx=0,gy=0,gn=0;for(const s of sel)for(const[x,y]of s.pts||(_hb(s)?[[s.x,s.y],[s.x+s.w,s.y+s.h]]:[[s.x1,s.y1],[s.x2,s.y2]]))gx+=x,gy+=y,gn++;
+  gx/=gn;gy/=gn;
   // Frame-aware: children of selected frames o
   const frameOf=_frameOf(sel,s=>_rotatable(s));
   _xFS(sel,frameOf)
