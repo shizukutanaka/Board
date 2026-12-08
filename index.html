@@ -6717,6 +6717,21 @@ function exportScale(w,h,desired){
   if(!(w>0&&h>0))return desired;
   return _min(desired, EXPORT_MAX_DIM/w, EXPORT_MAX_DIM/h, _sqr(EXPORT_MAX_AREA/(w*h)));
 }
+function _drawExportShapes(shapes,oc){
+  return(async()=>{
+    for(const s of shapes){
+      if(_im(s)&&!_hd(s)&&_du(s)){
+        const img=getImg(_du(s));
+        if(img&&!img.complete)await new Promise(res=>{
+          const fin=()=>res();
+          img.addEventListener('load',fin,{once:true});
+          img.addEventListener('error',fin,{once:true});
+        });
+      }
+      drawShape(s,oc);
+    }
+  })();
+}
 // ADR-0050: the render-to-blob path shared by exportPNG (download) and copyPNG
 // (clipboard). cb receives the PNG blob or null on failure.
 function _renderPngBlob(shapes,cb,desired){
@@ -6731,12 +6746,13 @@ function _renderPngBlob(shapes,cb,desired){
   oc.fillStyle=_p();
   oc.fillRect(0,0,off.width,off.height);
   oc.setTransform(scale,0,0,scale,-b.x*scale+pad*scale,-b.y*scale+pad*scale);
-  for(const s of shapes)drawShape(s,oc);
-  // ADR-0786: the PNG carries its scene (see _pngEmbed) so it reopens as a board.
-  off.toBlob(b=>{
-    if(!b||!b.arrayBuffer){cb(b);return}
-    b.arrayBuffer().then(buf=>{const e=_pngEmbed(buf,sceneJSON(shapes));cb(e?new Blob([e],{type:'image/png'}):b)},()=>cb(b));
-  },'image/png');
+  _drawExportShapes(shapes,oc).then(()=>{
+    // ADR-0786: the PNG carries its scene (see _pngEmbed) so it reopens as a board.
+    off.toBlob(b=>{
+      if(!b||!b.arrayBuffer){cb(b);return}
+      b.arrayBuffer().then(buf=>{const e=_pngEmbed(buf,sceneJSON(shapes));cb(e?new Blob([e],{type:'image/png'}):b)},()=>cb(b));
+    },'image/png');
+  });
 }
 // ADR-0052: selection-scoped exports share the whole-board renderers — the
 // exported region is exactly the selection's bbox (same pad/scale semantics).
@@ -6766,15 +6782,16 @@ function exportViewportPNG(scale){
   const oc=_g2(off);
   oc.fillStyle=_p();oc.fillRect(0,0,off.width,off.height);
   oc.setTransform(sc,0,0,sc,-view.x*sc,-view.y*sc);
-  for(const s of shapes)drawShape(s,oc);
-  off.toBlob(bl=>{
-    if(!bl){_eT(_EF);return}
-    const url=_oURL(bl);
-    const a=_ce('a');
-    a.href=url;a.download=`${_dn()||'board'}-view${sc&&sc!==2?'@'+sc+'x':''}.png`;
-    _clk(a);_rO(url);
-    _oT('exported');
-  },'image/png');
+  _drawExportShapes(shapes,oc).then(()=>{
+    off.toBlob(bl=>{
+      if(!bl){_eT(_EF);return}
+      const url=_oURL(bl);
+      const a=_ce('a');
+      a.href=url;a.download=`${_dn()||'board'}-view${sc&&sc!==2?'@'+sc+'x':''}.png`;
+      _clk(a);_rO(url);
+      _oT('exported');
+    },'image/png');
+  });
 }
 function exportPNG(shapes=_shV(),scale){   // ADR-0658
   _renderPngBlob(shapes,bl=>{
@@ -6828,13 +6845,11 @@ function replaceImage(){
 }
 function exportPDF(){
   if(!_nS()){_wT(_EM);return}
-  const b=_bA(_shV());if(!b)return;   // ADR-0658
+  const shapes=_shV();
+  const b=_bA(shapes);if(!b)return;   // ADR-0658
   const pad=32,W=_ceil(b.w+pad*2),H=_ceil(b.h+pad*2),dpr=exportScale(W,H,_dpr()||1);
   let off;try{off=new OffscreenCanvas(W*dpr,H*dpr)}catch(_){off=_cv();_wh(off,W*dpr,H*dpr)}
   const oc=_g2(off);
-  oc.fillStyle=_p()||'#fff';oc.fillRect(0,0,W*dpr,H*dpr);
-  oc.setTransform(dpr,0,0,dpr,(-b.x+pad)*dpr,(-b.y+pad)*dpr);
-  for(const s of _shV())drawShape(s,oc);   // ADR-0658
   const fin=bl=>{
     if(!bl){_eT(_EF);return}
     const url=_oURL(bl);
@@ -6843,8 +6858,12 @@ function exportPDF(){
     w2.document.write(`<!DOCTYPE html><html><head><title>${_esc(_dn()||'board')}</title><style>*{margin:0;padding:0}img{max-width:100%;display:block}</style></head><body><img src="${url}" onload="window.print();window.close()"></body></html>`);
     w2.document.close();_stO(()=>URL.revokeObjectURL(url),30e3);
   };
-  if(typeof off.toBlob==='function')off.toBlob(fin,'image/png');
-  else off.convertToBlob({type:'image/png'}).then(fin,()=>fin(null));   // rejection → same exportFailed toast as toBlob(null)
+  oc.fillStyle=_p()||'#fff';oc.fillRect(0,0,W*dpr,H*dpr);
+  oc.setTransform(dpr,0,0,dpr,(-b.x+pad)*dpr,(-b.y+pad)*dpr);
+  _drawExportShapes(shapes,oc).then(()=>{
+    if(typeof off.toBlob==='function')off.toBlob(fin,'image/png');
+    else off.convertToBlob({type:'image/png'}).then(fin,()=>fin(null));   // rejection → same exportFailed toast as toBlob(null)
+  });
 }
 
 function exportSVG(shapes=_shV()){   // ADR-0658

@@ -14824,13 +14824,56 @@ try {
     console.log('  ✓ _imgIn bounded by bytes as well as count (ADR-0784)');
   }
 
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.pages=null;state.curPg=null;
+    _pcC();
+    const rec=[];
+    const rc=new Proxy({},{get(t,p){
+      if(p==='measureText')return()=>({width:10});
+      if(p in t)return t[p];
+      return(...a)=>{rec.push([p,a])};
+    },set(t,p,v){t[p]=v;return true}});
+    const oldCE=fakeDoc.createElement,oldIM=globalThis.Image;
+    const imgs=[];
+    globalThis.Image=class{
+      constructor(){this.complete=false;this.naturalWidth=0;this.width=0;this.height=0;this._L={};imgs.push(this)}
+      addEventListener(t,f){(this._L[t] ||= []).push(f)}
+      removeEventListener(){}
+      set src(v){this._src=v}
+      finish(){this.complete=true;this.naturalWidth=100;this.width=100;this.height=80;
+        if(this.onload)this.onload();
+        for(const f of (this._L.load||[]))f();
+      }
+    };
+    fakeDoc.createElement=tag=>{
+      if(tag==='canvas')return{style:{},width:0,height:0,getContext:()=>rc,toBlob:cb=>cb(new Blob(['png'],{type:'image/png'}))};
+      return oldCE(tag);
+    };
+    try{
+      const im=Shape.make('image',{x:0,y:0,w:100,h:80,dataUrl:'data:image/png;base64,AAAA'});
+      Store.commit({op:'add',shape:im});
+      exportPNG();
+      assert.strictEqual(imgs.length,1,'raster export resolves the image through the cache');
+      assert.ok(!rec.some(c=>c[0]==='drawImage'),'export does not rasterize before image decode');
+      imgs[0].finish();
+      await new Promise(r=>setTimeout(r,30));
+      assert.ok(rec.some(c=>c[0]==='drawImage'),'decoded image is rasterized into the PNG');
+      assert.ok(!rec.some(c=>c[0]==='strokeRect'),'placeholder rectangle is not exported once decode finishes');
+      assert.strictEqual((html.match(/_drawExportShapes\(shapes,oc\)\.then/g)||[]).length,3,'PNG, viewport PNG, and PDF all route through the decode wait');
+      console.log('  ✓ raster export waits for image decode (wave5-board22, 5 asserts)');
+    }finally{
+      fakeDoc.createElement=oldCE;globalThis.Image=oldIM;_pcC();
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    }
+  }
+
   console.log('\n✓ All behavioural tests passed');
   // deep-audit fix: the HiDPI recording-canvas block (commit af5c0e2) was tallied as 7
   // asserts but actually contains 6 (recounted directly: at1.length, at2.length, and 4
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1915; // prev 1909 + 6 search endpoint scope regression asserts (wave5-board21)
+  pass += 1920; // prev 1915 + 5 raster export image-decode regression asserts (wave5-board22)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
