@@ -12354,7 +12354,13 @@ try {
      assert.ok(rts&&rts.text==='hi'&&rts.color==='#FEF08A','round-trip: container text folds back into a sticky (ADR-0225)');
      assert.ok(!rt.some(s=>s.type==='text'&&s.text==='hi'),'round-trip: no orphan container text remains (ADR-0225)');
      assert.ok(rtb.label==='cap','round-trip: labelled box restores s.label via bLabel container text (ADR-0234)');
-     assert.ok(!rt.some(s=>s.type==='text'&&s.text==='cap'),'round-trip: no orphan label text remains (ADR-0234)');}
+     assert.ok(!rt.some(s=>s.type==='text'&&s.text==='cap'),'round-trip: no orphan label text remains (ADR-0234)');
+     const mlScene=excScene([
+       {id:'txMulti',type:'text',x:0,y:0,w:160,h:60,text:'first\nsecond\n  indented',stroke:'#000',fill:null,size:1,opacity:1},
+       {id:'stMulti',type:'sticky',x:0,y:80,w:120,h:100,color:'#FEF08A',text:'note\nline2',stroke:'#000',size:1,opacity:1}]);
+     const mlRt=excToShapes(JSON.stringify(mlScene));
+     assert.strictEqual(mlRt.find(s=>s.type==='text')?.text,'first\nsecond\n  indented','round-trip: standalone text keeps newlines and indentation');
+     assert.strictEqual(mlRt.find(s=>s.type==='sticky')?.text,'note\nline2','round-trip: sticky container text keeps newlines');}
 
     // ADR-0338: excalidraw head enum mapping (open↔crowfoot etc.)
     {const a2=excToShapes(scene)[3];a2.head='open';a2.start=1;a2.startHead='bar';
@@ -14492,7 +14498,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1855; // prev 1843 + 12 autosave-failure visibility regression asserts (wave5-board6)
+  pass += 1857; // prev 1855 + 2 excalidraw multiline round-trip regression asserts (wave5-board7)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
