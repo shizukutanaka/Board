@@ -1402,8 +1402,8 @@ const checks = [
   ['flushErase del: origSel captured before commit and patched after (parity with doDelete)',
     html.includes("const origSel=_selIds();\n  const op={op:'del',shapes:clone(_eraseBatch)};")],
   // v1.7.38: _apply('upd', forward) must guard sh.locked (parity with move forward)
-  ['_apply upd: if(sh.locked)break guards locked shapes in BOTH directions',
-    html.includes("const sh=byId(op.id);if(!sh)break;\n        // ADR-0712: locked gate in BOTH directions")],
+  ['_apply upd: locked shapes reject non-pg patches in BOTH directions',
+    html.includes("if(sh.locked&&_ok(p).some(k=>k!=='pg'))break;")],
   // v1.7.38: _apply style/resize/align forward must guard sh.locked per patch
   // v1.7.68/ADR-0002-gap-fix: restructured to a loop so undo can also apply the _lwwSkip
   // guard (below) — the locked-shape guard itself is unchanged, just reshaped from the
@@ -1464,7 +1464,7 @@ const checks = [
     html.includes("_rcOp({op:'upd',id:rsh.id,before,after});")],
   // v1.7.43: _apply upd backward restores origSel (drag-resize/rotate undo)
   ['_apply upd backward: if(!forward&&op.origSel) restores selection',
-    html.includes("_oa(sh,p);\n        if(!forward)_selR(op);\n        break;}\n      case 'move':{")],
+    html.includes("_oa(sh,p);if(p.pg===null)delete sh.pg;\n        if(!forward)_selR(op);\n        break;}\n      case 'move':{")],
   // v1.7.45: openLabelEditor commit closure must capture origSel (label-edit undo restores selection)
   ['openLabelEditor commit: origSel captured before upd _recordCommitted',
     html.includes("hit.label=lbl||null;_rcOp({op:'upd',id:hit.id,before,after});_iv()")],
@@ -5084,6 +5084,34 @@ try {
         assert.ok(_pgById('pB')&&byId(v2.id)&&c2.a===v2.id,'undo re-adds member + re-binds connector (ADR-0707)');
         state.pages=null;state.curPg=null;state.shapes=[];
         console.log('  ✓ pageDel locked parity + connClears (5 asserts)');
+      }
+      // wave5-board23: undoing pageDel must restore a locked survivor's original
+      // page membership, and the undo-wire must carry that membership restoration.
+      {
+        state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+        state.pages=[{id:'pA',name:'A',nts:0},{id:'pB',name:'B',nts:0}];state.curPg='pA';
+        const lk=Shape.make('rect',{x:20,y:0,w:10,h:10});lk.pg='pB';lk.locked=true;
+        Store.commit({op:'add',shape:lk});
+        Store.commit({op:'pageDel',id:'pB'});
+        assert.ok(byId(lk.id)&&byId(lk.id).pg==='pA','pageDel rehomes the locked survivor (wave5-board23)');
+        Store.undo();
+        assert.ok(byId(lk.id)&&byId(lk.id).pg==='pB','pageDel undo restores the locked survivor page (wave5-board23)');
+        Store.redo();
+        assert.ok(byId(lk.id)&&byId(lk.id).pg==='pA','pageDel redo rehomes it again (wave5-board23)');
+        Store.undo();
+        assert.ok(byId(lk.id)&&byId(lk.id).pg==='pB','pageDel undo is stable across the round trip (wave5-board23)');
+        const wires=_undoWire(state.history[1])||[];
+        assert.ok(wires.some(w=>w.op==='upd'&&w.id===lk.id&&w.after&&w.after.pg==='pB'),'pageDel undo-wire carries the survivor pg restore (wave5-board23)');
+        byId(lk.id).pg='pA';
+        Store.applyRemote({op:'upd',id:lk.id,before:{pg:'pA'},after:{pg:'pB'},clock:{peer:'zz',seq:98,ts:9e12}});
+        assert.strictEqual(byId(lk.id).pg,'pB','pg-only wire upd applies to a locked survivor (wave5-board23)');
+        Store.applyRemote({op:'upd',id:lk.id,before:{pg:'pB'},after:{pg:null},clock:{peer:'zz',seq:99,ts:9e12+1}});
+        assert.ok(!('pg' in byId(lk.id)),'pg:null wire upd clears membership rather than storing null (wave5-board23)');
+        byId(lk.id).pg='pB';
+        Store.applyRemote({op:'upd',id:lk.id,before:{x:20},after:{x:99},clock:{peer:'zz',seq:100,ts:9e12+2}});
+        assert.strictEqual(byId(lk.id).x,20,'non-pg wire upd remains locked-gated (wave5-board23)');
+        state.pages=null;state.curPg=null;state.shapes=[];state._lastTs=0;
+        console.log('  ✓ pageDel undo restores locked survivor page membership (wave5-board23, 8 asserts)');
       }
       // ADR-0708: remote pageAdd forces member pg=op.id — a malformed/absent wire pg
       // must not mis-file the member (all peers normalize identically → convergent).
@@ -14873,7 +14901,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1920; // prev 1915 + 5 raster export image-decode regression asserts (wave5-board22)
+  pass += 1928; // prev 1920 + 8 pageDel locked-survivor pg restore regression asserts (wave5-board23)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
