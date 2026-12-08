@@ -6191,14 +6191,15 @@ function _placeCopies(srcShapes,dx,dy){
   // Pre-generate new ids so connector bindings
   // when both endpoints are in the pasted set (two-pass).
   const idMap=_mP();
-  for(const orig of srcShapes)idMap.set(orig.id,uid());
+  const copyIds=srcShapes.map(()=>uid());
+  srcShapes.forEach((o,i)=>idMap.has(o.id)||idMap.set(o.id,copyIds[i]));
   // Deferred single commit (atomic undo): buil
   // addMany op. nextZ() reads _sh(), which we
   // assign z incrementally off a captured base
   let zBase=nextZ();
-  for(const orig of srcShapes){
+  srcShapes.forEach((orig,i)=>{
     const sh=clone(orig);
-    sh.id=idMap.get(orig.id);sh.z=zBase++;delete sh.frac;if(state.pages)sh.pg=state.curPg;else delete sh.pg;   // ADR-0646: paste lands on the current page
+    sh.id=copyIds[i];sh.z=zBase++;delete sh.frac;if(state.pages)sh.pg=state.curPg;else delete sh.pg;   // ADR-0646: paste lands on the current page
     if(sh.groupId){
       if(!gidMap.has(sh.groupId))gidMap.set(sh.groupId,uid());
       sh.groupId=gidMap.get(sh.groupId);
@@ -6208,7 +6209,7 @@ function _placeCopies(srcShapes,dx,dy){
     _sT2(sh,dx,dy);
     _pu(built,sh);
     _pu(added,sh.id);
-  }
+  });
   if(_ln(built))_cmt({op:'addMany',shapes:built});
   _ss(added);   // ADR-0568: _ss filters out hidden copies
   state.dupIds=_sT(added);state.dupDelta={x:dx,y:dy};     // ADR-0080: reseed chain
