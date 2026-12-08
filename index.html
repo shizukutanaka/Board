@@ -6568,7 +6568,7 @@ function flipShape(s,axis,c){
   // ('h' flips x) and θ → 360−θ across the horizontal axis ('v' flips
   // y). Previously both axes took 360−θ, so an 'h' flip left a rotated
   // shape tilted the wrong way (30°→330° instead of 150°).
-  if(_rt(s))s.rotate=((axis==='h'?180:360)-_rt(s)+360)%360;
+  if(_rt(s)!=null)s.rotate=((axis==='h'?180:360)-_rt(s)+360)%360;
 }
 function doFlip(axis){
   const sel=_selUL();

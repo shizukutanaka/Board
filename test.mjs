@@ -1074,7 +1074,7 @@ const checks = [
   ['search highlight drawn in world space', html.includes("if(_sq){") && html.includes("const q=_lc(_sq)") && html.includes("'#F97316'") && html.includes("'#EA580C'")],
   ['Ctrl+F toggles search input', html.includes("meta&&k==='f'") && html.includes("sq.style.display")],
   // v1.6.62: Socratic feature-interaction fixes
-  ['flip negates rotation angle (reflection reverses sense)', html.includes("if(_rt(s))s.rotate=((axis==='h'?180:360)-_rt(s)+360)%360;")],
+  ['flip negates rotation angle (reflection reverses sense)', html.includes("if(_rt(s)!=null)s.rotate=((axis==='h'?180:360)-_rt(s)+360)%360;")],
   ['rotated box shapes expose handles at rotated positions', html.includes("return hs.map(p=>{const r=_rotPt(p.x,p.y,cx,cy,_rt(s));return{id:p.id,x:r.x,y:r.y}});")],
   ['search placeholder uses localized key (T.k.search — t(search) resolved to the raw key, v1.7.63)', html.includes('sq.placeholder=T.k.search')],
   ['rotate + search i18n keys in ja and en', html.includes("selAllMatches:'件のマッチを選択',search:'検索'") && html.includes("selAllMatches:'matches selected',search:'Search'")],
@@ -8785,6 +8785,21 @@ try {
     console.log('  ✓ doRotate inverse round-trip: repeated ±15° rotations do not drift (2 asserts)');
   }
 
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;
+    state.seq=0;state.seenOps=new Set();state.selection=new Set();
+    const tx=Shape.make('text',{x:0,y:0,w:100,h:40,text:'flip',rotate:180});
+    Store.commit({op:'add',shape:tx});
+    state.selection=new Set([tx.id]);
+    doFlip('h');
+    assert.strictEqual(state.shapes.find(s=>s.id===tx.id).rotate,0,'flipH maps rotate 180° to explicit 0°');
+    doFlip('h');
+    assert.strictEqual(state.shapes.find(s=>s.id===tx.id).rotate,180,'flipH twice restores rotate 180° through explicit 0°');
+    Store.undo();
+    assert.strictEqual(state.shapes.find(s=>s.id===tx.id).rotate,0,'flipH undo restores the explicit 0° intermediate');
+    console.log('  ✓ doFlip h: rotate 180°↔0° round-trip is reversible (3 asserts)');
+  }
+
   // ADR-0056: multi-selection resize — _gresizeDrag maps the whole group through
   // one virtual-box applyResize (snap/Shift/Alt semantics reuse), _gresizeCommit
   // batches one 'align' op so a single undo restores every member.
@@ -14672,7 +14687,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1886; // prev 1881 + 5 scale round-trip regression asserts (wave5-board16)
+  pass += 1889; // prev 1886 + 3 flip 180°↔0° round-trip regression asserts (wave5-board17)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);

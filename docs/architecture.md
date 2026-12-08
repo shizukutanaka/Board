@@ -180,6 +180,8 @@ remote del/replace と選択書込みの間には選択が stale id を持つ窓
 各シェイプ座標をミラー (`flipShape`) し、変更前後の完全クローンを `{op:'align',dir:'flip',before,after}`
 として記録する。`align` の `_apply` が `Object.assign` でクローンを復元するため、追加の `_apply` 分岐は不要。
 単一の非対称シェイプ (pen/line/arrow/text) で意味を持つ。⇧H/⇧V とコンテキストメニューから実行。
+回転角のミラーは truthy 判定ではなく `rotate` の有無で行う: 180° の水平反転は一旦 0° へ写像され、
+0° を「未回転」と混同すると二度目の反転で 180° へ戻らない (wave5-board17)。
 
 #### 受信 op / シェイプの検証 (security)
 - `validShape(s)` — 全 intake 経路 (IDB ロード, sync スナップショット, remote add, URL import) が共有する
