@@ -1728,7 +1728,7 @@ try {
              _setConfirm: (f) => { const prev = confirm; confirm = f; return prev; },
              _onSwUpdate, _ctxMenuKeyNav,
              _getPasteCount: () => _pasteCount, _resetPasteClipboard: () => { _lastClipboard = null; },
-             endRectLike, endLineLike, endSelect, I18N, applyTheme, editSelectedShapeKbd, Share,
+             endRectLike, endLineLike, endSelect, I18N, applyTheme, editSelectedShapeKbd, Share, beginText,
              draw, drawOverlay, drawPen, drawPenMaybeCached, _penCached, _penCache, _setCtx: (c) => { const p = ctx; ctx = c; return p; }, _setOCtx: (c) => { const p = octx; octx = c; return p; },
              _imgHash, _imgNextKey, _imgSlim, _imgAttach, DOC_KEY, _rdp, getImg, _psc, _pcC, _ptsOK, _undoWire, 
              _mirrorSync, _mirrorGo, MIRROR_MAX, SHARE_MAX_SHAPES, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, importSvgText, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate,
@@ -11874,6 +11874,63 @@ try {
     console.log('  ✓ wrapTextCached: memoizes per-shape, invalidates on content change (v1.7.50c)');
   }
 
+  // wave5-board24: formatting a still-open NEW text/sticky commits an intervening
+  // style op. The finalize path used to patch `_hi()[_hx()]` (now the style op,
+  // not the add), so the typed text never entered history: add-undo/redo replayed
+  // a blank shape. An empty dismissal likewise undid only the style op and left
+  // the blank add/live hitbox behind. The add op must be tracked by identity,
+  // receive only the typing delta (formatting stays in its own style op), and an
+  // empty dismissal must unwind the whole editing session.
+  {
+    const oldCE24=fakeDoc.createElement;
+    fakeDoc.createElement=tag=>{
+      const el=oldCE24(tag);
+      el._L={};
+      el.addEventListener=(t,f)=>{(el._L[t] ||= []).push(f)};
+      el.blur=()=>{for(const f of el._L.blur||[])f()};
+      return el;
+    };
+    try{
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.editing=null;
+      api.beginText({x:20,y:30});
+      const nt24=state.shapes[0];
+      assert.ok(nt24&&nt24.type==='text','wave5-board24 setup: beginText creates a text shape');
+      assert.ok(state.selection.has(nt24.id),'beginText selects the new text so editor formatting targets it');
+      toggleTextFlag('bold');
+      assert.strictEqual(nt24.bold,true,'wave5-board24 setup: formatting lands on the edited shape');
+      const ta24=_getTeTa();
+      ta24.value='hello';ta24.blur();
+      assert.strictEqual(nt24.text,'hello','new-text finalize keeps the typed text live');
+      assert.deepStrictEqual(state.history.map(o=>o.op),['add','style'],'editing-time formatting stays a separate style op');
+      assert.strictEqual(state.history[0].shape.text,'hello','the original add op (not the later style op) carries the typed text');
+      assert.ok(!state.history[0].shape.bold,'the add op keeps creation-time formatting; bold remains owned by the style op');
+      Store.undo();
+      assert.ok(!nt24.bold&&nt24.text==='hello','first undo reverts formatting without losing the typed text');
+      Store.undo();
+      assert.ok(!byId(nt24.id),'second undo removes the new text shape');
+      Store.redo();
+      const rt24=byId(nt24.id);
+      assert.ok(rt24&&rt24.text==='hello'&&!rt24.bold,'redoing the add restores typed text at creation-time formatting');
+      Store.redo();
+      assert.strictEqual(byId(nt24.id).bold,true,'redoing the style op restores bold');
+
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.editing=null;
+      api.beginText({x:50,y:60});
+      const et24=state.shapes[0];
+      toggleTextFlag('italic');
+      assert.strictEqual(et24.italic,true,'empty-dismissal setup: an intervening style op exists');
+      const ta24e=_getTeTa();
+      ta24e.value='';ta24e.blur();
+      assert.ok(!byId(et24.id),'empty dismissal after formatting removes the new shape');
+      assert.strictEqual(state.history.length,0,'empty dismissal unwinds the add and editing-session style ops');
+      assert.strictEqual(Store.redo(),false,'empty dismissal leaves no redo branch that can resurrect the blank shape');
+    }finally{
+      fakeDoc.createElement=oldCE24;
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();state.editing=null;
+    }
+    console.log('  ✓ new-text editing format/type undo round-trip (wave5-board24, 15 asserts)');
+  }
+
   // v1.7.51a: _apply('del', forward) must guard sh.locked — parity with every other
   // remote op (upd/move/style/resize/align/group/ungroup/zorder all guard forward+locked,
   // but del's shape-removal loop did not). A malicious/buggy peer could otherwise send
@@ -14901,7 +14958,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1928; // prev 1920 + 8 pageDel locked-survivor pg restore regression asserts (wave5-board23)
+  pass += 1943; // prev 1928 + 15 new-text editing format/type round-trip regression asserts (wave5-board24)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
