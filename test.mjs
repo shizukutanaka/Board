@@ -277,7 +277,7 @@ const checks = [
   ["gesture cancel purges touch/pinch state (ADR-0636)", html.includes("_clearTouchState();   // ADR-0636")],
   ["kbd editor cancels in-flight gesture (ADR-0637)", html.includes("if(ptr.down)_cancelPointerGesture();   // ADR-0637")],
   ["presentation announces enter/goto/exit to SR (ADR-0639)", html.includes("_ann(`${t('presEnter')}") && html.includes("_ann(t('presExit'))") && html.includes("_ann(`${_frames[_idx].label||t('frame')}")],
-  ["presentation _goto re-resolves frames by id (ADR-0765)", html.includes("_frames=_frames.map(f=>byId(f.id)).filter(f=>f&&_pgOk(f))")],
+  ["presentation _goto re-resolves frames by id (ADR-0765)", html.includes("_frames=_frames.map(f=>byId(f.id)).filter(f=>f&&_sv(f)&&_pgOk(f))")],
   ["gesture orig-restores are geometry-scoped via _geoR (ADR-0766)", html.includes("const _geoR=(s,o)=>{for(const k of['x','y','w','h','rotate','x1','y1','x2','y2','pts','way','bend','cbend','a','b','aF','bF'])if(k in o)s[k]=clone(o[k])}") && !html.includes("_oa(sh,clone(orig))") && !html.includes("_oa(sh,clone(ptr.") && !html.includes("_oa(rsh,clone(ptr.")],
   ["presentation gates dblclick/ctx/wheel/pinch (ADR-0640)", html.includes("_on(canvas,'dblclick',e=>{\n  if(_pA())return;") && html.includes("if(_pA())return;   // ADR-0640: no editing menu") && html.includes("if(_pA())return;   // ADR-0640: pan/zoom behind") && html.includes("_ln(pts)<2||_pA()") && html.includes("_pd(e);if(_pA())return;   // ADR-0640")],
   ['applyRemote validates remote add shape', html.includes("case 'add':    return validShape(op.shape)")],
@@ -740,7 +740,7 @@ const checks = [
   // v1.7.580 (ADR-0552): unhandled ctx-menu keys are swallowed, not bubbled
   ['ctx menu isolates keydown from board shortcuts (ADR-0552)', html.includes("function _ctxMenuKeyNav(m,e){\n  e.stopPropagation();")],
   // v1.7.582 (ADR-0554): presentation frame navigation drops deleted frames
-  ['presentation _goto filters stale+off-page frames (ADR-0554/0677)', html.includes('_frames=_frames.map(f=>byId(f.id)).filter(f=>f&&_pgOk(f))')],
+  ['presentation _goto filters stale+off-page frames (ADR-0554/0677)', html.includes('_frames=_frames.map(f=>byId(f.id)).filter(f=>f&&_sv(f)&&_pgOk(f))')],
   // v1.7.584 (ADR-0556): blur on a remotely-deleted shape must not commit a phantom op
   ['text editor blur guards remote-deleted shape (ADR-0556)', html.includes("if(!byId(s.id)){state.editing=null;_teTa=null;_rm(ta);_iv();return}")],
   ['label editor commit guards remote-deleted shape (ADR-0557)', html.includes("if(!byId(hit.id)){_lblTa=null;_rm(inp);_iv();return}")],
@@ -9131,6 +9131,41 @@ try {
     console.log('  ✓ minimap + hidden-parity surfaces: filters pinned (4 asserts)');
   }
 
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();state.pages=null;state.curPg=null;
+    const pv=Shape.make('frame',{x:0,y:0,w:200,h:160});
+    const ph=Shape.make('frame',{x:500,y:0,w:200,h:160,visible:0});
+    Store.commit({op:'addMany',shapes:[pv,ph]});
+    Presentation.enter();
+    assert.ok(Presentation.isActive(),'presentation enters on the visible frame');
+    const x0=state.viewport.x;
+    Presentation.next();
+    assert.strictEqual(state.viewport.x,x0,'hidden frame is not a next slide');
+    assert.ok(Math.abs(state.viewport.x-(500+100-800/(2*state.viewport.zoom)))>1,'non-vacuity: viewport did not land on the hidden frame');
+    Presentation.leave();
+
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    const pr1=Shape.make('frame',{x:0,y:0,w:200,h:160});
+    const pr2=Shape.make('frame',{x:500,y:0,w:200,h:160});
+    Store.commit({op:'addMany',shapes:[pr1,pr2]});
+    Presentation.enter();
+    const rx0=state.viewport.x;
+    byId(pr2.id).visible=0;
+    Presentation.next();
+    assert.strictEqual(state.viewport.x,rx0,'a frame hidden after entry is dropped during re-resolve');
+    assert.strictEqual(Presentation.isActive(),true,'the surviving visible frame keeps presentation active');
+    byId(pr1.id).visible=0;
+    Presentation.refit();
+    assert.strictEqual(Presentation.isActive(),false,'presentation exits when every frame becomes hidden');
+
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    const phOnly=Shape.make('frame',{x:0,y:0,w:200,h:160,visible:0});
+    Store.commit({op:'add',shape:phOnly});
+    Presentation.enter();
+    assert.strictEqual(Presentation.isActive(),false,'hidden-only frame set does not enter presentation');
+    console.log('  ✓ presentation: hidden frames excluded from slides and entry (wave5-board19, 7 asserts)');
+  }
+
   // ADR-0597: drag damage includes bound conns' swept extent
   {
     assert.ok(html.includes("ptr.dragStartShapes.has(s.a))||(s.bF&&ptr.dragStartShapes.has(s.b))))_pu(_dc"),'doMove collects bound conns');
@@ -14731,7 +14766,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1895; // prev 1889 + 6 locked bound-connector transform regression asserts (wave5-board18)
+  pass += 1902; // prev 1895 + 7 hidden-frame presentation regression asserts (wave5-board19)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
