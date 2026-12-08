@@ -10320,7 +10320,7 @@ const Presentation=(()=>{
 
   function _getFrames(){
     return [..._sh()]
-      .filter(s=>_frm(s)&&_pgOk(s))
+      .filter(s=>_frm(s)&&_sv(s)&&_pgOk(s))
       .sort((a,b)=>a.x-b.x||(a.y-b.y));  // left→right, then top→bottom
   }
 
@@ -10406,7 +10406,7 @@ const Presentation=(()=>{
 
   function _goto(i){
     // ADR-0554: drop frames deleted mid-presenta
-    _frames=_frames.map(f=>byId(f.id)).filter(f=>f&&_pgOk(f));if(!_ln(_frames)){leave();return}   // ADR-0677/0765: re-resolve — a wholesale swap can replace the shape object under a live id (stale rect + stale pg)
+    _frames=_frames.map(f=>byId(f.id)).filter(f=>f&&_sv(f)&&_pgOk(f));if(!_ln(_frames)){leave();return}   // ADR-0677/0765: re-resolve — a wholesale swap can replace the shape object under a live id (stale rect + stale pg)
     _idx=_max(0,_min(_ln(_frames)-1,i));
     _zoomToFrame(_frames[_idx]);
     const c=_g('presCounter');
