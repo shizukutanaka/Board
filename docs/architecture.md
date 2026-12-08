@@ -240,7 +240,7 @@ RAF ループ。`needsRender`/`needsOverlay` フラグで再描画をゲート�
 6. ミニマップ (独立 canvas) — 中身は `_gridVer` 連動ビットマップキャッシュ (ADR-0025)
 
 ### 6. Persist
-IndexedDB (`board` / stores `docs` + `imgs`, DB_VER=2)。500ms デバウンス。`visibilitychange`→hidden で最終セーブ (`beforeunload` はモバイルで不可靠)。`Ctrl+S` で即時保存。読み込み時に `validShape` で全 shape を検証。ADR-0031 で画像バイトは `dataUrl` から content-hash キーの `imgs` blob ストアへ分離 — doc レコードは `img` 参照のみ保持し、`DOC_KEY`/`DOC_KEY+':prev'` が blob を共有 (重複書き込みなし、孤児は save 時 GC)。save 失敗は `_saveErrMsg` で `QuotaExceededError` を識別してトースト。
+IndexedDB (`board` / stores `docs` + `imgs`, DB_VER=2)。500ms デバウンス。`visibilitychange`→hidden で最終セーブ (`beforeunload` はモバイルで不可靠)。`Ctrl+S` で即時保存。save は必要な read を先に並行発行し、shape 抽出から doc put までを同一 continuation で行う — read 間の await へ削除が挟まって shape+tombstone の混在世代を書く事故を防ぐ (0791)。読み込み時に `validShape` で全 shape を検証し、勝っている `_del` tombstone のある shape は採用しない。ADR-0031 で画像バイトは `dataUrl` から content-hash キーの `imgs` blob ストアへ分離 — doc レコードは `img` 参照のみ保持し、`DOC_KEY`/`DOC_KEY+':prev'` が blob を共有 (重複書き込みなし、孤児は save 時 GC)。save 失敗は `_saveErrMsg` で `QuotaExceededError` を識別してトースト。
 
 **因果マーカーも永続化する** (ADR-0460/0695/0699/0701): doc レコードは `shapes`/`viewport`/`pages`/`curPg` に加えて `wc` (per-prop 書込みクロック) と `rep`/`nts`/`ntp` (最後の replace マーカー・改名クロック) を同梱する。リロードでこれらが null/0 に戻ると、ピアの古い pre-swap スナップショットや旧 rename が wipe 済み内容を復活させ得るため。読み込み側は `validClock`/`_fin` で検証してから採用する (0864/0700/0701 の非有限値拒否と同一規則)。`:prev` バックアップ (ADR-0004) はスコープ外 — 復元自体が replace op として commit され新しい causal marker を立てる。
 
@@ -441,6 +441,12 @@ DOM 要素は `data-t` 属性 + `UI.applyI18n()` で翻訳 (起動時に 1 回�
     `{_del:clock}` は `_imgPending` wipe・wclock 洪水 cap (0738)・
     snapshot 空盤面採用 (0735) でも保持 — stale add/snapshot が
     削除済み図形を復活させない (0734–0737)。
+  - **存在は `_add`/`_del` の register**: add・undo restore・replace 適用は
+    `_add` を刻み、snapshot は live shape の `wc._add` に加えて欠損 id の
+    tombstone を `dlt` で運ぶ (0790)。reload が 500ms の保存 debounce を
+    またいで削除前レコードを読んでも、stale copy は tombstone merge で
+    除去され、新しい再追加は `_add` 勝ちで残る。空盤面採用でも `wc`
+    を引き継ぎ、flood cap は `_add`/`_del` の両方を保持する。
   - **受信側検証**: `addMany.wc` は `replace.afterWc` と同じ `wcOk`
     検査 (0726) に加え、ページ op の付帯フィールド — `pageAdd.i`、
     `pageDel.firstId`、`pageName.nts` — も有限数/≤64文字列を要求 (0755)。
