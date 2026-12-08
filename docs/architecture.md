@@ -535,6 +535,12 @@ envelope の膨らみ方で移動し、+θ/-θ の往復で選択全体が平行
 | rotate/grot | 軌道+自転 (_rotBend) | 不変 (方向に追従) | 不変 | 軌道+自転で再正規化 (0586/0587) |
 | gresize/resize | `_mapToBox` 写像 | スケール | 不変 | 比率なので extent 追随 |
 
+- **スケールの affine frame は core bbox** (wave5-board16): pen/connector の
+  `_bb` は stroke/arrowhead padding 込みの描画包絡。padding は幾何ではなく
+  一定の視覚余白なので、resize/gresize では `_cpad` を除いた core bbox 同士で
+  点を写像する。padded bbox を frame にすると拡大→逆倍率縮小ごとに padding 分
+  だけ縮尺がずれ、点ジオメトリが累積漂移する。
+
 - **`connClears`** (del 系 op 同梱): 結合先削除時に `a`/`b`/`aF`/`bF` をクリアし
   端点を現在値に凍結 (`computeConnClears`)。locked コネクタは清書しない。
   - **記録ではなく再導出も併用**: `del` forward は記録 `connClears` 適用の後で
