@@ -1086,7 +1086,7 @@ const checks = [
   ['⌘⇧E SVG export shortcut', html.includes("meta&&k==='e'&&_sK(e)") && html.includes("exportSVG")],
   // v1.6.63: Socratic round 3 - internal consistency + a11y
   ['doFlip skips locked shapes (consistent with doRotate)', html.includes("const sel=_selUL();")],
-  ['doRotate orbits selection about group centre', html.includes("orbit about group centre, like doFlip") && html.includes("_sT2(s,nx-cx,ny-cy)")],
+  ['doRotate uses a rotation-invariant group centroid', html.includes("for(const[x,y]of s.pts||") && html.includes("gx/=gn;gy/=gn") && html.includes("_sT2(s,nx-cx,ny-cy)")],
   ['search input has localized aria-label', html.includes("_sa(sq,_AL,T.k.search)")],
   ['search Escape returns focus to canvas', html.includes("_ivO();_fc(canvas);}") && html.includes("_sqAdvance(_sK(ev)?-1:1)")],
   // v1.6.64: Socratic round 4 - rotation scope + lock completeness
@@ -8744,18 +8744,42 @@ try {
     assert.ok(Math.abs(ll.x1-5)<1e-6&&Math.abs(ll.y1-(-5))<1e-6&&Math.abs(ll.x2-5)<1e-6&&Math.abs(ll.y2-5)<1e-6,
       'line 90°: endpoints → vertical segment');
     Store.undo();
-    // mixed selection: box orbits+spins, pen rotates — same centre
+    // mixed selection: box orbits+spins, pen rotates — same intrinsic centre
     const rc=Shape.make('rect',{x:0,y:0,w:10,h:10});
     const p2=Shape.make('pen',{pts:[[20,20],[30,30]],size:0});
     Store.commit({op:'add',shape:rc});Store.commit({op:'add',shape:p2});
     state.selection=new Set([rc.id,p2.id]);
-    doRotate(90);                                   // group bb {0,0,30.5,30.5} → c=(15.25,15.25)
+    doRotate(90);                                   // intrinsic centroid of the four endpoints/corners → c=(15,15)
     const lrc=state.shapes.find(s=>s.id===rc.id),lp2=state.shapes.find(s=>s.id===p2.id);
     assert.strictEqual(lrc.rotate,90,'mixed: box gets rotate field');
-    assert.ok(Math.abs(lrc.x-20.5)<1e-6&&Math.abs(lrc.y-0)<1e-6,'mixed: box centre orbits to (25.5,5)');
-    assert.ok(Math.abs(lp2.pts[0][0]-10.5)<1e-6&&Math.abs(lp2.pts[0][1]-20)<1e-6,'mixed: pen pts rotate about group centre');
+    assert.ok(Math.abs(lrc.x-20)<1e-6&&Math.abs(lrc.y-0)<1e-6,'mixed: box centre orbits to (25,5)');
+    assert.ok(Math.abs(lp2.pts[0][0]-10)<1e-6&&Math.abs(lp2.pts[0][1]-20)<1e-6,'mixed: pen pts rotate about group centre');
     assert.strictEqual(lp2.rotate||0,0,'mixed: pen has no rotate field');
     console.log('  ✓ doRotate point-geom: pen 90°, line, mixed selection, undo (7 asserts)');
+  }
+
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;
+    state.seq=0;state.seenOps=new Set();state.selection=new Set();
+    const rc=Shape.make('rect',{x:0,y:0,w:100,h:60});
+    const pn=Shape.make('pen',{pts:[[130,0],[180,-30],[230,10],[260,50]],size:2});
+    Store.commit({op:'add',shape:rc});Store.commit({op:'add',shape:pn});
+    state.selection=new Set([rc.id,pn.id]);
+    const sig=()=>state.shapes.map(s=>({id:s.id,x:s.x,y:s.y,w:s.w,h:s.h,rotate:s.rotate||0,pts:s.pts}));
+    const centre=()=>{const b=G.bboxAll(state.shapes);return[b.x+b.w/2,b.y+b.h/2]};
+    const before=JSON.parse(JSON.stringify(sig())),bc0=centre();
+    for(let i=0;i<3;i++){doRotate(15);doRotate(-15)}
+    const after=JSON.parse(JSON.stringify(sig())),bc1=centre();
+    let maxD=0;
+    const scan=(a,b)=>{
+      if(typeof a==='number'&&typeof b==='number'){maxD=Math.max(maxD,Math.abs(a-b));return}
+      if(Array.isArray(a)&&Array.isArray(b)){for(let i=0;i<a.length;i++)scan(a[i],b[i]);return}
+      if(a&&b&&typeof a==='object')for(const k in a)scan(a[k],b[k]);
+    };
+    scan(before,after);
+    assert.ok(maxD<1e-9,`three ±15° round-trips restore geometry (max drift ${maxD})`);
+    assert.ok(Math.abs(bc0[0]-bc1[0])<1e-9&&Math.abs(bc0[1]-bc1[1])<1e-9,'±15° round-trips keep the selection centre fixed');
+    console.log('  ✓ doRotate inverse round-trip: repeated ±15° rotations do not drift (2 asserts)');
   }
 
   // ADR-0056: multi-selection resize — _gresizeDrag maps the whole group through
@@ -14592,7 +14616,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1879; // prev 1872 + 7 grouped-frame alignment regression asserts (wave5-board14)
+  pass += 1881; // prev 1879 + 2 inverse-rotation round-trip regression asserts (wave5-board15)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
