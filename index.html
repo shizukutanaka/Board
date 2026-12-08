@@ -7085,6 +7085,8 @@ function _dioSty(st){
   const o={};for(const kv of _St(st||'').split(';')){const i=_ix(kv,'=');if(i>=0)o[_s0(kv,i)]=kv.slice(i+1);else if(kv)o[kv]=1}
   return o;
 }
+const _dioDec=v=>{try{return _dU(_St(v||''))}catch(_){return''}};
+const _dioPt=(sty,x,y)=>{const fx=+sty[x],fy=+sty[y];return _fin(fx)&&_fin(fy)?{fx:_c01(fx),fy:_c01(fy)}:null};
 function _dioLabel(v){
   // drawio stores line breaks as <br> inside t
   // silently, so pre-substitute newlines, then strip remaining markup.
@@ -7093,7 +7095,7 @@ function _dioLabel(v){
     return _trm((d2.documentElement.textContent||'').replace(/\s+$/gm,''))}catch(_){return _trm(pre.replace(/<[^>]*>/g,''))}
 }
 let _dioVp=null,_dioNm=null;   // ADR-0359/0405: viewport + doc-name hand-offs
-function drawioToShapes(txt){
+function drawioToShapes(txt,xmeta){
   _dioVp=null;_dioNm=null;
   let doc;
   try{doc=new DOMParser().parseFromString(_St(txt||''),'text/xml')}catch(_){return null}
@@ -7162,6 +7164,7 @@ function drawioToShapes(txt){
     if(sty.align==='center'||sty.align==='right')s.align=sty.align;
     if(/^(top|middle|bottom)$/.test(sty.verticalAlign))s.valign=sty.verticalAlign;   // ADR-0238
     if(+sty.rotation)s.rotate=_min(360,_max(-360,+sty.rotation));   // ADR-0261
+    if(xmeta&&sty.boardId){const _bid=_dioDec(sty.boardId);if(_bid)xmeta.ids.set(_bid,s.id)}
     idOf.set(_ga(c,'id'),s.id);
     {const _lk=_ga(c,'link')||(_uo&&_ga(_uo,'link'));if(_lk&&/^https?:\/\//.test(_lk))s.link=_s0(_lk,500)}   // ADR-0313
     _pu(shapes,s);
@@ -7206,10 +7209,10 @@ function drawioToShapes(txt){
     if(/orthogonal|elbow/i.test(_St(sty.edgeStyle||'')))s.elbow=1;
     // ADR-0221: drawio exitX/exitY/entryX/entryY fixed ports → aF/bF
     // (same normalisation as ADR-0209's Alt-drop
-    if(sa&&sty.exitX!=null){const fx=+sty.exitX,fy=+sty.exitY;
-      if(_fin(fx)&&_fin(fy))s.aF={fx:_c01(fx),fy:_c01(fy)}}
-    if(sb&&sty.entryX!=null){const fx=+sty.entryX,fy=+sty.entryY;
-      if(_fin(fx)&&_fin(fy))s.bF={fx:_c01(fx),fy:_c01(fy)}}
+    const af=_dioPt(sty,'exitX','exitY'),bf=_dioPt(sty,'entryX','entryY');
+    if(sa&&af)s.aF=af;
+    if(sb&&bf)s.bF=bf;
+    if(xmeta&&(sty.boardA||sty.boardB))xmeta.edges.set(s.id,{a:_dioDec(sty.boardA),b:_dioDec(sty.boardB),aF:af,bF:bf});
     const lbl=_dioLabel(_ga(c,'value')||(_uo&&_ga(_uo,'label')));if(lbl)s.label=_s0(lbl,240);
     {const _lx=g?_ga(g,'x'):null;if(_lx!=null&&_lx!==''){const _t=(+_lx+1)/2;if(_fin(_t))s.labelPos=_c01(+_t.toFixed(3))}}   // ADR-0264
     if(sty.rounded==='1')s.r=8;                                           // ADR-0269
@@ -7256,13 +7259,18 @@ function importDrawioText(txt,wp){
   const _dgs=[..._St(txt||'').matchAll(/<diagram\b[^>]*>[\s\S]*?<\/diagram>/g)];
   if(_ln(_dgs)>1){
     const per=[];let pgVp=null,pgNm=null;
+    const xmeta={ids:_mP(),edges:_mP()};
     for(const dm of _dgs.slice(0,64)){
-      let sh=null;try{sh=drawioToShapes('<mxfile>'+dm[0]+'</mxfile>')}catch(_){sh=null}
+      let sh=null;try{sh=drawioToShapes('<mxfile>'+dm[0]+'</mxfile>',xmeta)}catch(_){sh=null}
       if(pgVp==null&&_dioVp)pgVp=_dioVp;
       if(pgNm==null)pgNm=_dioNm;
       _pu(per,sh&&_ln(sh)?{sh,nm:_dioNm}:null);
     }
     if(_ln(per.filter(Boolean))>=2){
+      const xsh=_mP();for(const p of per)if(p)for(const s of p.sh)xsh.set(s.id,s);
+      for(const [eid,r] of xmeta.edges){const s=xsh.get(eid);if(!s)continue;
+        if(r.a&&!s.a&&xmeta.ids.has(r.a)){s.a=xmeta.ids.get(r.a);s.aF=r.aF||null}
+        if(r.b&&!s.b&&xmeta.ids.has(r.b)){s.b=xmeta.ids.get(r.b);s.bF=r.bF||null}}
       let selId=null,selSh=null;
       for(const p of per){
         if(!p)continue;
@@ -7336,6 +7344,7 @@ function _dioCells(shapes){
     if(t==='line'||t==='arrow'||t==='pen')continue;
     const id=idOf.get(s.id);
     let sty='html=1;';                                                   // ADR-0322
+    sty+='boardId='+_eU(s.id)+';';
     if(t==='ellipse')sty+='ellipse;';
     else if(t==='diamond')sty+='rhombus;';
     else if(t==='text')sty+='text;';
@@ -7393,11 +7402,13 @@ function _dioCells(shapes){
     sty+=_dioStyEmit(s,1);                                                 // ADR-0263/0282
     if(_fi(s))sty+='labelBackgroundColor='+_fi(s)+';';                       // ADR-0249
     if(_lb(s)&&_fS(s))sty+='fontSize='+_fS(s)+';';
+    if(s.a&&!idOf.get(s.a))sty+='boardA='+_eU(s.a)+';';
+    if(s.b&&!idOf.get(s.b))sty+='boardB='+_eU(s.b)+';';
 
     const src=s.a&&idOf.get(s.a)?` source="${idOf.get(s.a)}"`:'';
     const tgt=s.b&&idOf.get(s.b)?` target="${idOf.get(s.b)}"`:'';
-    if(src&&s.aF)sty+=`exitX=${s.aF.fx};exitY=${s.aF.fy};exitDx=0;exitDy=0;`;   // ADR-0221
-    if(tgt&&s.bF)sty+=`entryX=${s.bF.fx};entryY=${s.bF.fy};entryDx=0;entryDy=0;`;
+    if(s.a&&s.aF)sty+=`exitX=${s.aF.fx};exitY=${s.aF.fy};exitDx=0;exitDy=0;`;   // ADR-0221
+    if(s.b&&s.bF)sty+=`entryX=${s.bF.fx};entryY=${s.bF.fy};entryDx=0;entryDy=0;`;
     let geo=`<mxGeometry relative="1"${_lP(s)!=null?` x="${(s.labelPos*2-1).toFixed(3)}"`:''} as="geometry">`;   // ADR-0264
     const _gc2=_gbx[_gi(s)];                                         // ADR-0347
     if(!src)geo+=`<mxPoint x="${s.x1-(_gc2?_gc2.x:0)}" y="${s.y1-(_gc2?_gc2.y:0)}" as="sourcePoint"/>`;

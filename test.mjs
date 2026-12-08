@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 553 * 1024;   // ADR-0789: remote pageAdd empty-id gate + its comment needs ~0.2KB (was 552KB per ADR-0786) — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 554 * 1024;   // wave5-board10: drawio cross-page connector metadata needs ~1KB (was 553KB per ADR-0789) — ceiling remains a runaway-growth guard, not a hard budget
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (553KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (554KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -941,7 +941,7 @@ const checks = [
   ['connector jump arcs canvas+SVG + ctx toggle (ADR-0218)', html.includes('function _polylineHop(c,s,pts,R)')&&html.includes('function _hopPathD(s,pts,ox,oy,R)')&&html.includes('function toggleHop()')&&html.includes("['ctxHop','',toggleHop]")],
   ['Alt draws box shapes from center (ADR-0219)', html.includes('contRectLike(wp,_sK(e),_aK(e))')&&html.includes('// ADR-0219: ⌥ = draw from center')],
   ['.drawio export mxGraphModel round-trip (ADR-0220)', html.includes('function boardToDrawio(shapes)')&&html.includes('edgeStyle=orthogonalEdgeStyle')&&html.includes("jumpStyle=arc")],
-  ['drawio exitX/entryX fixed ports round-trip aF/bF (ADR-0221)', html.includes('s.aF={fx:_c01(fx),fy')&&html.includes('exitX=${s.aF.fx};exitY=${s.aF.fy}')],
+  ['drawio exitX/entryX fixed ports round-trip aF/bF (ADR-0221)', html.includes("const af=_dioPt(sty,'exitX','exitY')")&&html.includes('if(sa&&af)s.aF=af')&&html.includes('if(sb&&bf)s.bF=bf')&&html.includes('exitX=${s.aF.fx};exitY=${s.aF.fy}')],
   ['excalidraw export keeps bindings via s.a/s.b + boundElements (ADR-0222)', html.includes('startBinding:s.a?{elementId:s.a')&&html.includes('if(_ln(out))e.boundElements=out')],
   ['excalidraw import restores bindings to s.a/s.b (ADR-0223)', html.includes('_pu(_excBnd,[s,e])')&&html.includes('idOf.get(sb.elementId)')],
   ['drawio import keeps line-vs-arrow/curved/jump/start-head (ADR-0224)', html.includes("sty.endArrow==='none'")&&html.includes('s.hop=1')],
@@ -1718,7 +1718,7 @@ try {
              doAlign, doFlip, snapV, snapPt,
              getHandles, applyResize, resizeSnap, handleCursor, getRotHandle,
              doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
-             copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
+             copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
              _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
              _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
              _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
@@ -1747,7 +1747,7 @@ try {
           doAlign, doFlip, snapV, snapPt,
           getHandles, applyResize, resizeSnap, handleCursor, getRotHandle,
           doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
-          copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
+          copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
           _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
           _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
           _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, zoomAt, reverseConn, unbindSelection,
@@ -13936,18 +13936,31 @@ try {
       assert.ok(_toasts.includes('err'),'a corrupt embedded PNG surfaces an error toast (ADR-0786)');
       const _DP=globalThis.DOMParser;
       const _miniDom=s=>{
-        const mk=tag=>({localName:tag,_at:{},children:[],textContent:'',id:undefined,
+        const xde=v=>v.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+        const mk=tag=>({localName:tag,tagName:tag,_at:{},children:[],parentElement:null,textContent:'',id:undefined,
           getAttribute(n){return n in this._at?this._at[n]:null},
           querySelector(sel){return this.querySelectorAll(sel)[0]||null},
-          querySelectorAll(sel){const want=sel.split(',');const out=[];
-            const w=e=>{for(const c of e.children){if(want.includes(c.localName))out.push(c);w(c)}};w(this);return out}});
+          querySelectorAll(sel){
+            const one=(e,sl)=>{
+              const am=sl.match(/^([\w:-]+)\[([\w:-]+)="([^"]*)"\]$/);
+              if(am)return e.localName===am[1]&&(e._at[am[2]]||null)===am[3];
+              return e.localName===sl;
+            };
+            const simple=sel.split(','),out=[];
+            if(!sel.includes(' ')||sel.includes(',')){
+              const w=e=>{for(const c of e.children){if(simple.some(sl=>one(c,sl)))out.push(c);w(c)}};w(this);return out;
+            }
+            const parts=sel.split(/\s+/),anc=[];
+            const wa=e=>{for(const c of e.children){if(one(c,parts[0]))anc.push(c);wa(c)}};wa(this);
+            for(const a of anc){const w=e=>{for(const c of e.children){if(one(c,parts[1]))out.push(c);w(c)}};w(a)}
+            return out}});
         const st=[mk('#root')];const re=/<(\/?)([\w:-]+)((?:[^"'>]|"[^"]*")*?)(\/?)>|([^<]+)/g;let m;
         while((m=re.exec(s))){
           if(m[5]!==undefined){if(/\S/.test(m[5]))st[st.length-1].textContent+=m[5];continue}
           if(m[1]==='/'){st.pop();continue}
           const el=mk(m[2]);const are=/([\w:-]+)\s*=\s*"([^"]*)"/g;let a;
-          while((a=are.exec(m[3]||'')))el._at[a[1]]=a[2];
-          el.id=el._at.id;
+          while((a=are.exec(m[3]||'')))el._at[a[1]]=xde(a[2]);
+          el.id=el._at.id;el.parentElement=st[st.length-1];
           st[st.length-1].children.push(el);
           if(!m[4])st.push(el);
         }
@@ -13996,6 +14009,39 @@ try {
         const overflowSvg=svgToShapes('<svg viewBox="0 0 100 100"><rect x="0" y="0" width="1e999" height="50"/><rect x="0" y="60" width="40" height="30"/></svg>');
         assert.strictEqual(overflowSvg.length,1,'SVG rect with non-finite width is dropped at conversion');
         assert.ok(overflowSvg.every(validShape),'SVG conversion output satisfies validShape');
+
+        reset();
+        state.pages=null;state.curPg=null;
+        _pgAdd();
+        const bp1=state.pages[0].id,bp2=state.pages[1].id;
+        state.pages[0].name='Alpha';state.pages[1].name='Beta';
+        switchPage(bp1);
+        const da=Shape.make('rect',{x:0,y:0,w:100,h:80,label:'EP-A'});
+        const db=Shape.make('rect',{x:200,y:0,w:100,h:80,label:'EP-B'});
+        const dl=Shape.make('arrow',{x1:100,y1:40,x2:200,y2:40,a:da.id,b:db.id,label:'local-link'});
+        Store.commit({op:'addMany',shapes:[da,db,dl]});
+        switchPage(bp2);
+        const dc=Shape.make('rect',{x:400,y:200,w:100,h:80,label:'EP-C'});
+        const dx=Shape.make('arrow',{x1:50,y1:40,x2:400,y2:240,a:da.id,b:dc.id,label:'cross-link'});
+        dx.aF={fx:0,fy:0.5};
+        Store.commit({op:'addMany',shapes:[dc,dx]});
+        const dioRt=boardToDrawio(state.shapes);
+        const xedge=(dioRt.match(/<mxCell id="e\d+" value="cross-link"[\s\S]*?<\/mxCell>/)||[''])[0];
+        const ledge=(dioRt.match(/<mxCell id="e\d+" value="local-link"[\s\S]*?<\/mxCell>/)||[''])[0];
+        assert.ok(/boardA=/.test(xedge)&&!/boardB=/.test(xedge),'cross-page drawio edge carries metadata only for the endpoint drawio cannot represent');
+        assert.ok(!/boardA=|boardB=/.test(ledge)&&/source="b\d+"/.test(ledge)&&/target="b\d+"/.test(ledge),'same-page drawio edge keeps using native source/target references');
+        reset();state.pages=null;state.curPg=null;
+        assert.strictEqual(importDrawioText(dioRt,{x:0,y:0}),true,'multi-page drawio re-import succeeds');
+        assert.deepStrictEqual((state.pages||[]).map(p=>p.name),['Alpha','Beta'],'non-empty pages keep their order and names');
+        const ia=state.shapes.find(s=>s.label==='EP-A'),ic=state.shapes.find(s=>s.label==='EP-C');
+        const il=state.shapes.find(s=>s.label==='local-link'),ix=state.shapes.find(s=>s.label==='cross-link');
+        const ib=state.shapes.find(s=>s.label==='EP-B');
+        assert.ok(ia&&ib&&ic&&il&&ix,'round-trip keeps the endpoint and connector shapes');
+        assert.ok(il.a===ia.id&&il.b===ib.id,'same-page connector bindings survive the id remap');
+        assert.ok(ix.a===ia.id&&ix.b===ic.id,'cross-page connector bindings are re-resolved to the imported ids');
+        assert.deepStrictEqual(ix.aF,{fx:0,fy:0.5},'a fixed port on the cross-page endpoint survives too');
+        assert.strictEqual(ix.pg,state.pages[1].id,'the connector itself stays on its original page');
+        console.log('  ✓ drawio multi-page round-trip: cross-page connector bindings + fixed ports survive (wave5-board10, 9 asserts)');
       }finally{globalThis.DOMParser=_DP}
     }finally{globalThis.FileReader=_FR}
     // selection presence broadcast + peer reaping (ADR-0011 / peer lifecycle)
@@ -14498,7 +14544,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1857; // prev 1855 + 2 excalidraw multiline round-trip regression asserts (wave5-board7)
+  pass += 1866; // prev 1857 + 9 drawio cross-page connector round-trip regression asserts (wave5-board10)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
