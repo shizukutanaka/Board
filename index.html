@@ -4062,7 +4062,7 @@ function _sqMatches(){
   _sqList=[];
   // ADR-0381: a connector is also found by its
   // "arrow into the Login button" should match
-  const _bt=s=>{let o='';for(const id of [s.a,s.b]){const t=id&&byId(id);if(t)o+=(t.label||'')+(t.text||'')+(t.type||'')}return o};
+  const _bt=s=>{let o='';for(const id of [s.a,s.b]){const t=id&&byId(id);if(t&&_sv(t)&&_pgOk(t))o+=(t.label||'')+(t.text||'')+(t.type||'')}return o};
   for(const s of _sh()){if(_sv(s)&&_pgOk(s)&&_lc((_lb(s)||'')+(_txx(s)||'')+(s.type||'')+(s.link||'')+(_conn(s.type)?_bt(s):'')).includes(q))_pu(_sqList,s)}   // ADR-0346/0353/0381
   _sqVer=_gridVer;_sqQ=q;
   return _sqList;

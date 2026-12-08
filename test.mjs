@@ -1721,7 +1721,7 @@ try {
              copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
              _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
              _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
-             _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
+             _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
              flushErase, _pushEraseBatch: (s) => _eraseBatch.push(s), _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
              exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
              _onBtnInstall, _getInstallPrompt: () => _installPrompt, _setInstallPrompt: (v) => { _installPrompt = v; },
@@ -1750,7 +1750,7 @@ try {
           copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
           _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
           _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
-          _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, zoomAt, reverseConn, unbindSelection,
+          _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, zoomAt, reverseConn, unbindSelection,
           flushErase, _pushEraseBatch, _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
           exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
           _onBtnInstall, _getInstallPrompt, _setInstallPrompt,
@@ -8636,6 +8636,39 @@ try {
     }
   }
 
+  // wave5-board21: bound-endpoint search must not re-expose content the search
+  // scope itself excludes. Hidden and off-page endpoints are not part of the
+  // viewed scene, so their labels must not make a visible connector match;
+  // locked endpoints still do — lock is edit protection, not invisibility.
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    state.seq=0;state.seenOps=new Set();
+    state.pages=[{id:'pA',name:'A',nts:0},{id:'pB',name:'B',nts:0}];state.curPg='pA';
+    const hiddenT=Shape.make('rect',{x:0,y:0,w:10,h:10,label:'hidden-token',visible:0,pg:'pA'});
+    const offT=Shape.make('rect',{x:20,y:0,w:10,h:10,label:'offpage-token',pg:'pB'});
+    const lockT=Shape.make('rect',{x:40,y:0,w:10,h:10,label:'locked-token',locked:true,pg:'pA'});
+    const visT=Shape.make('rect',{x:60,y:0,w:10,h:10,label:'visible-token',pg:'pA'});
+    const connH=Shape.make('arrow',{x1:0,y1:20,x2:10,y2:20,b:hiddenT.id,pg:'pA'});
+    const connO=Shape.make('arrow',{x1:20,y1:20,x2:30,y2:20,b:offT.id,pg:'pA'});
+    const connL=Shape.make('arrow',{x1:40,y1:20,x2:50,y2:20,b:lockT.id,pg:'pA'});
+    const connV=Shape.make('arrow',{x1:60,y1:20,x2:70,y2:20,b:visT.id,pg:'pA'});
+    Store.commit({op:'addMany',shapes:[hiddenT,offT,lockT,visT,connH,connO,connL,connV]});
+    _setSq('hidden-token');
+    assert.strictEqual(_sqMatches().length,0,'search scope: hidden endpoint text does not leak through a connector');
+    _setSq('offpage-token');
+    assert.strictEqual(_sqMatches().length,0,'search scope: off-page endpoint text does not leak through a connector');
+    _setSq('locked-token');
+    assert.ok(_sqMatches().some(s=>s.id===connL.id),'search scope: locked endpoint text still matches (lock ≠ hidden)');
+    _setSq('visible-token');
+    assert.ok(_sqMatches().some(s=>s.id===connV.id),'search scope: visible current-page endpoint still matches');
+    const ms=_sqMatches();
+    _ss([...ms.map(s=>s.id),hiddenT.id,offT.id]);
+    assert.strictEqual(state.selection.size,ms.length,'search count: hidden/off-page ids cannot enter the selection behind the count');
+    assert.ok(!state.selection.has(hiddenT.id)&&!state.selection.has(offT.id),'search count: hidden/off-page shapes are never selected');
+    state.pages=null;state.curPg=null;state.shapes=[];_invalidateGrid();state.selection=new Set();_setSq('');
+    console.log('  ✓ search endpoint scope: hidden/off-page endpoint text does not leak; count matches selection (6 asserts)');
+  }
+
   // ADR-0047: _grpMapGet caches on _gridVer — group/ungroup via direct mutation plus
   // _invalidateGrid must be reflected; membership is by live shape reference.
   {
@@ -14797,7 +14830,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1909; // prev 1902 + 7 repeated-send-back compaction regression asserts (wave5-board20)
+  pass += 1915; // prev 1909 + 6 search endpoint scope regression asserts (wave5-board21)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
