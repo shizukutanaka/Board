@@ -6191,7 +6191,7 @@ function doPaste(){
   const co=(_pasteCount+1)*20/v.zoom;   // +1 so first paste has a small inset offset
   _pasteCount++;
   const origSel=_selIds();
-  const added=_placeCopies(_cl().shapes,vCx-srcCx+co,vCy-srcCy+co);
+  const added=_pCA(_cl().shapes,vCx-srcCx+co,vCy-srcCy+co);
   _keepSel(origSel);
   _tst(t(_PA)+' '+_ln(added));
 }
@@ -6216,6 +6216,7 @@ function doPasteAt(wx,wy){
   _keepSel(origSel);
   _tst(t(_PA)+' '+_ln(added));
 }
+function _pCA(s,dx,dy){if(dx===_ud)dx=dy=20/_vp().zoom;const f=s.filter(_frm),e=_sh().filter(q=>_frm(q)&&_pgOk(q));if(f.some(q=>{const u=_bb(q);return e.some(r=>{const v=_bb(r);return u.x+dx<v.x+v.w&&u.x+u.w+dx>v.x&&u.y+dy<v.y+v.h&&u.y+u.h+dy>v.y})})){const a=_bA(f),b=_bA(e);dx=b.x+b.w+20/_vp().zoom-a.x}return _placeCopies(s,dx,dy)}
 // Clone a set of shapes onto the board with fresh ids/group ids, offset by (dx,dy),
 // and select the copies. Shared by paste (clipboard source) and duplicate (selection
 // source). Duplicate must NOT route through _cl() — doing so would clobber
@@ -6223,13 +6224,10 @@ function doPasteAt(wx,wy){
 // dx/dy default to 20/zoom for duplicate; paste supplies viewport-centering offsets.
 function _placeCopies(srcShapes,dx,dy){
   if(dx===_ud){const o=20/_vp().zoom;dx=o;dy=o;}
-  const added=[];
-  const built=[];
-  const gidMap=_mP();
+  const added=[],built=[],gidMap=_mP();
   // Pre-generate new ids so connector bindings
   // when both endpoints are in the pasted set (two-pass).
-  const idMap=_mP();
-  const copyIds=srcShapes.map(()=>uid());
+  const idMap=_mP(),copyIds=srcShapes.map(()=>uid());
   srcShapes.forEach((o,i)=>idMap.has(o.id)||idMap.set(o.id,copyIds[i]));
   // Deferred single commit (atomic undo): buil
   // addMany op. nextZ() reads _sh(), which we
@@ -6245,8 +6243,7 @@ function _placeCopies(srcShapes,dx,dy){
     if(sh.a&&idMap.has(sh.a))sh.a=idMap.get(sh.a);
     if(sh.b&&idMap.has(sh.b))sh.b=idMap.get(sh.b);
     _sT2(sh,dx,dy);
-    _pu(built,sh);
-    _pu(added,sh.id);
+    _pu(built,sh);_pu(added,sh.id);
   });
   if(_ln(built))_cmt({op:'addMany',shapes:built});
   _ss(added);   // ADR-0568: _ss filters out hidden copies
@@ -6261,7 +6258,7 @@ function doDuplicate(){
   if(!_ln(sel))return;
   // ADR-0080: whole selection is the last dupl
   const smart=state.dupIds.size&&_dd()&&sel.every(s=>state.dupIds.has(s.id));
-  const added=smart?_placeCopies(sel,_dd().x,_dd().y):_placeCopies(sel);   // independent of _cl()
+  const added=smart?_pCA(sel,_dd().x,_dd().y):_pCA(sel);   // independent of _cl()
   _keepSel(origSel);
   _tst(t(_PA)+' '+_ln(added));
 }
