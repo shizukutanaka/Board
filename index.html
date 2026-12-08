@@ -1716,17 +1716,16 @@ const Store={
         break;}
       case 'upd':{
         const sh=byId(op.id);if(!sh)break;
-        // ADR-0712: locked gate in BOTH directions — upd patches can never carry
-        // 'locked' (noLock validation), so backward has no legitimate write to a
-        // locked shape; applying anyway diverged from peers' undo-wire skip.
-        if(sh.locked)break;
         const raw=forward?op.after:op.before;
         if(!raw)break;
         const p=_stripStruct(clone(raw),1);   // ADR-0373
+        // ADR-0712: locked gate in BOTH directions — pg-only patches excepted so
+        // pageDel's undo-wire can restore the survivors pageDel itself refiled.
+        if(sh.locked&&_ok(p).some(k=>k!=='pg'))break;
         // Only skip restoring if a *remote* peer wro
         // Local-peer writes (same peerId) are also b
         if(!forward)for(const k of _ok(p)){if(_lwwSkip(op.id,k,op))delete p[k];}
-        _oa(sh,p);
+        _oa(sh,p);if(p.pg===null)delete sh.pg;
         if(!forward)_selR(op);
         break;}
       case 'move':{
@@ -1814,7 +1813,7 @@ const Store={
         }else{
           if(!state.pages)state.pages=[];   // heal
           state.pages.splice(_min(op.i!=null?op.i:_ln(state.pages),_ln(state.pages)),0,{id:op.id,name:op.name!=null?op.name:'?',nts:0});
-          for(const sh of op.shapes||[])if(!byId(sh.id))_sh().push(Net._attachShape(clone(sh)));
+          for(const sh of op.shapes||[]){const cur=byId(sh.id);if(!cur)_sh().push(Net._attachShape(clone(sh)));else if(sh.locked){if(sh.pg==null)delete cur.pg;else cur.pg=sh.pg}}
           _sz();
           if(op.wc)for(const[id,w]of Object.entries(op.wc))_wc()[id]=clone(w);   // ADR-0722: restore member clocks — del backward parity
           _selR(op);
@@ -10143,6 +10142,7 @@ function _undoWire(op){
       return _iA(op.before)?[{op:'replace',after:op.before,afterWc:op.wc,pages:op.beforePages,curPg:op.beforeCurPg}]:null;   // ADR-0720: same landing-page carry as the forward wire — local backward lands on beforeCurPg, peers were falling back to page 1
     case 'pageAdd':{const o={op:'pageDel',id:op.id,name:op.name,unpage:state.pages?0:1};if(o.unpage){o.shapes=op.shapes}else o.firstId=state.pages[0].id;return[o]}   // ADR-0724/0725: emptied set → unpage wire; else carry the undoer's rehome target
     case 'pageDel':  {const o=[{op:'pageAdd',id:op.id,name:op.name,i:op.i},{op:'addMany',shapes:op.shapes||[],wc:op.wc}];   // ADR-0721/0722: member clocks ride too
+      for(const sh of op.shapes||[])if(sh.locked)_pu(o,{op:'upd',id:sh.id,after:{pg:sh.pg??null}});
       for(const c of op.connClears||[])if(c.before)_pu(o,{op:'upd',id:c.id,after:c.before});   // ADR-0707: re-bind connectors on peers too — same as 'del'
       return o;}
     case 'pageName': return[{op:'pageName',id:op.id,after:op.before,before:op.after,bts:op.bts,nts:op.bts,ntp:op.btp}];   // ADR-0727: carry the restored name clock — peers were writing the undo clock as nts while the undoer restored bts
