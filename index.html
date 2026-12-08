@@ -7648,8 +7648,8 @@ function excToShapes(txt){
       case'frame':s=_smk('frame',{x:e.x,y:e.y,w:W,h:H,label:_iS(e.name)?_s0(e.name,120):''});break;
       case'text':{
         const fs=_fin(e.fontSize)?e.fontSize:16;
-        const content=_trm(_St(e.text||'').replace(/\s+/g,' '));
-        if(!content)break;
+        const content=_St(e.text||'');
+        if(!_trm(content))break;
         s=_smk('text',{x:e.x,y:e.y,w:W||_min(600,_max(60,_ln(content)*fs*0.55)),h:H||fs*1.4,text:_s0(content,2000),fontSize:fs});
         if(e.textAlign==='left'||e.textAlign==='right')s.align=e.textAlign;   // ADR-0230
         if(e.autoResize===false)s.wrap=1;                                     // ADR-0412: excalidraw manual-width text wraps to w
