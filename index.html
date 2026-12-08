@@ -5783,7 +5783,7 @@ function openTextEditor(s,isNew){
   ta.className='text-overlay';
   const origText=_txx(s)||'';
   const orig=clone(s);
-  const nh=_hx(),no=isNew?_hi()[nh]:null,ak=no&&no.op==='add'&&no.shape?.id===s.id;
+  const h=_hi(),no=isNew?h[_hx()]:null,a=no&&no.shape?.id===s.id;
   ta.value=origText;
   ta.spellcheck=false;
   positionTextEditor(ta,s);
@@ -5815,12 +5815,12 @@ function openTextEditor(s,isNew){
     if(isNew){
       // New text: empty → undo the add; non-empty → patch the add op
       if(!_trm(newText)){
-        if(ak){while(_hx()>=nh)Store.undo()}else Store.undo();
-        _hi().length=_hx()+1;
+        const i=a?h.indexOf(no):-1;if(i<0)Store.undo();else while(_hx()>=i)Store.undo();
+        h.length=_hx()+1;
         _ru();
         _syncTextFinalize(s,origText,true);    // peers got the blank add → sync its removal
       }else{
-        if(ak)_oa(no.shape,{text:_txx(s),w:s.w,h:s.h});
+        if(a)_oa(no.shape,{text:_txx(s),w:s.w,h:s.h});
         _md(!0);_ps();
         _syncTextFinalize(s,origText,false);   // peers got the blank add → sync typed content
       }
