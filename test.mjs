@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 554 * 1024;   // wave5-board10: drawio cross-page connector metadata needs ~1KB (was 553KB per ADR-0789) — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 555 * 1024;   // wave5-board16: stroke-padding-correct scaling needs ~0.5KB — ceiling remains a runaway-growth guard, not a hard budget
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (554KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (555KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -361,7 +361,7 @@ const checks = [
   ['doRotate covers pen/line/arrow geometry', html.includes("const _rotatable=s=>_hb(s)||s.pts||s.x1!=null") && html.includes("_rotPtsAbout(s,gx,gy,cs,sn)") && html.includes("if(!_hb(s)){_rotPtsAbout")],
   // v1.7.114: ADR-0056 multi-selection resize
   ['gresize dragKind wires group handles', html.includes("ptr.dragKind='gresize';") && html.includes("ptr.gOrig=new Map(sel.filter(_ul).map(s=>[s.id,clone(s)]))") && html.includes("if(!sel.some(_rt)){")],
-  ['gresize reuses applyResize on a virtual box + commits one align op', html.includes("function _gresizeDrag(wp,shift,alt){") && html.includes("applyResize(vbox,ptr.resizeHandle,vorig,wp,shift,alt)") && html.includes("_mapToBox(sh,orig,ob,vbox)") && html.includes("op:'align',dir:'gresize'") && html.includes("'gresize'")],
+  ['gresize reuses applyResize on a virtual box + commits one align op', html.includes("function _gresizeDrag(wp,shift,alt){") && html.includes("applyResize(vbox,ptr.resizeHandle,ob,wp,shift,alt)") && html.includes("_mapToBox(sh,orig,cb,vb)") && html.includes("op:'align',dir:'gresize'") && html.includes("'gresize'")],
   ['gresize cancelled in abortGesture + pointercancel', html.includes("_dk('gresize')||_dk('grot')") && html.includes("ptr.gOrig=null;ptr.gAnc=null;ptr.gBox=null;ptr.gPad=null;")],
   ['gesture-cancel terminal state unified via _ptrReset (ADR-0764)', html.includes("const _ptrReset=") && /abortGesture\(\)\{[\s\S]{0,1400}_ptrReset\(\)/.test(html) && /function _cancelPointerGesture[\s\S]{0,1800}_ptrReset\(\)/.test(html)],
   ['_ptrReset clears every gesture field + grabbing-cursor hook (ADR-0764)', html.includes("ptr.resizeOrig=null") && html.includes("ptr.rotOrig=null") && html.includes("ptr.gAnc=null") && html.includes("ptr.rotA0=null") && html.includes("ptr.wayNew=false") && html.includes("ptr.lblOrig=null") && html.includes("canvas.dataset.panning='false'")],
@@ -1189,7 +1189,7 @@ const checks = [
     html.includes('let _themeCache=(()=>{try{return _lg(THEME_KEY)}catch(_){return null}})();')
     && html.includes('_themeMode(){return _themeCache;},') && html.includes('_themeCache=next;')],
   // v1.6.68: Alt resize-from-centre
-  ['Alt resizes about original centre', html.includes("function applyResize(sh,handle,orig,wp,shift,alt)") && html.includes("if(alt){sh.x=cx0-sh.w/2;sh.y=cy0-sh.h/2;}") && html.includes("applyResize(rsh,ptr.resizeHandle,ptr.resizeOrig,wp,_sK(e),_aK(e));")],
+  ['Alt resizes about original centre', html.includes("function applyResize(sh,handle,orig,wp,shift,alt,minSize)") && html.includes("if(alt){sh.x=cx0-sh.w/2;sh.y=cy0-sh.h/2;}") && html.includes("applyResize(rsh,ptr.resizeHandle,ptr.resizeOrig,wp,_sK(e),_aK(e));")],
   // v1.6.69: rotated-box resize
   ['_rotPt shared rotation helper present', html.includes("function _rotPt(px,py,cx,cy,deg)")],
   ['rotated resize works in local frame + world re-pin', html.includes("sp=_rotPt(wp.x,wp.y,cx0,cy0,-orig.rotate);") && html.includes("sh.x+=tgt.x-cur.x;sh.y+=tgt.y-cur.y;")],
@@ -2658,15 +2658,18 @@ try {
     assert.ok(se&&se.x===ob.x+ob.w&&se.y===ob.y+ob.h,'pen: se handle at padded-bbox corner');
     const porig=JSON.parse(JSON.stringify(pen));
     applyResize(pen,'se',porig,{x:250,y:450});   // virtual box: ob → {ob.x,ob.y,250-ob.x,450-ob.y}
-    const sx=(250-ob.x)/ob.w,sy=(450-ob.y)/ob.h;
-    const ex=px=>ob.x+(px-ob.x)*sx,ey=py=>ob.y+(py-ob.y)*sy;
+    const pad=0.5,cw0=ob.w-2*pad,ch0=ob.h-2*pad;
+    const sx=(250-ob.x-2*pad)/cw0,sy=(450-ob.y-2*pad)/ch0;
+    const ex=px=>ob.x+pad+(px-ob.x-pad)*sx,ey=py=>ob.y+pad+(py-ob.y-pad)*sy;
     assert.ok(Math.abs(pen.pts[2][0]-ex(150))<1e-9&&Math.abs(pen.pts[2][1]-ey(150))<1e-9,'pen se: far vertex maps to dragged corner');
     assert.ok(Math.abs(pen.pts[0][0]-ex(100))<1e-9&&Math.abs(pen.pts[0][1]-ey(100))<1e-9,'pen se: near vertex maps from orig');
+    const rb=G.bbox(pen);
+    assert.ok(Math.abs((rb.x+rb.w)-250)<1e-9&&Math.abs((rb.y+rb.h)-450)<1e-9,'pen se: padded bbox lands exactly on the dragged corner');
     assert.strictEqual(pen.pts[2][2],0.7,'pen se: pressure value preserved');
     // mapping from orig → no drift: a second apply from the same porig re-derives
     applyResize(pen,'se',porig,{x:300,y:600});
-    const sx2=(300-ob.x)/ob.w;
-    assert.ok(Math.abs(pen.pts[2][0]-(ob.x+50.5*sx2))<1e-9,'pen se: second apply maps from orig, not live pts');
+    const sx2=(300-ob.x-2*pad)/cw0;
+    assert.ok(Math.abs(pen.pts[2][0]-(ob.x+pad+50*sx2))<1e-9,'pen se: second apply maps from orig, not live pts');
     // degenerate pen (single point, zero-area bbox) is a no-op
     const dot=Shape.make('pen',{pts:[[5,5]],size:4});
     applyResize(dot,'se',JSON.parse(JSON.stringify(dot)),{x:50,y:50});
@@ -8827,6 +8830,59 @@ try {
     console.log('  ✓ gresize: group map, Shift aspect, single-op undo (9 asserts)');
   }
 
+  // wave5-board16: scale round-trips — stroke padding is a constant margin, not
+  // scalable geometry. Repeated extreme up/down scaling must restore both single
+  // pens and mixed point-geometry groups instead of walking across the canvas.
+  {
+    state.snap=false;state.viewport={x:0,y:0,zoom:1};
+    const basePts=[[100,100],[200,101],[160,140]];
+    const drive=(sh,handle,sc,shift,alt)=>{
+      const b=G.bbox(sh),orig=JSON.parse(JSON.stringify(sh));
+      let wp;
+      if(alt){const cx=b.x+b.w/2,cy=b.y+b.h/2;wp={x:cx+b.w*sc/2,y:cy+b.h*sc/2}}
+      else if(handle==='nw')wp={x:b.x+b.w*(1-sc),y:b.y+b.h*(1-sc)};
+      else wp={x:b.x+b.w*sc,y:b.y+b.h*sc};
+      applyResize(sh,handle,orig,wp,shift,alt);
+    };
+    let worst=0;
+    for(const [handle,shift,alt,scale] of [['se',false,false,20],['nw',false,false,20],['se',true,false,8],['se',false,true,20],['se',true,true,8]]){
+      const sh=Shape.make('pen',{pts:basePts,size:2});
+      for(let cyc=0;cyc<5;cyc++)for(const sc of [scale,1/scale])drive(sh,handle,sc,shift,alt);
+      for(let i=0;i<basePts.length;i++)for(let j=0;j<2;j++)worst=Math.max(worst,Math.abs(basePts[i][j]-sh.pts[i][j]));
+    }
+    assert.ok(worst<1e-9,`pen scale round-trips across handles/modifiers restore geometry (max drift ${worst})`);
+    const thick=Shape.make('pen',{pts:[[100,100],[130,110]],size:32}),tb0=G.bbox(thick);
+    applyResize(thick,'se',JSON.parse(JSON.stringify(thick)),{x:tb0.x+0.1,y:tb0.y+0.1},false,false);
+    const tb1=G.bbox(thick);
+    assert.ok(thick.pts.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1]))&&tb1.w>0&&tb1.h>0,'thick pen dragged to the tiny clamp stays finite and visible');
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.selection=new Set();
+    const gp=Shape.make('pen',{pts:[[100,100],[200,101]],size:2});
+    const ga=Shape.make('arrow',{x1:240,y1:130,x2:260,y2:170,size:2});
+    Store.commit({op:'add',shape:gp});Store.commit({op:'add',shape:ga});
+    const ids=[gp.id,ga.id];state.selection=new Set(ids);
+    const grab=ids=>{const sel=ids.map(byId);ptr.dragKind='gresize';ptr.resizeHandle='se';ptr.gBox=G.bboxAll(sel);ptr.gOrig=new Map(sel.map(x=>[x.id,JSON.parse(JSON.stringify(x))]));ptr.gPad=18};
+    const before=JSON.parse(JSON.stringify(ids.map(id=>byId(id))));
+    for(let cyc=0;cyc<4;cyc++)for(const sc of [12,1/12]){
+      grab(ids);const bb=ptr.gBox;_gresizeDrag({x:bb.x+bb.w*sc,y:bb.y+bb.h*sc},false,false);
+    }
+    let gDrift=0;const scan=(a,b)=>{
+      if(typeof a==='number'&&typeof b==='number')gDrift=Math.max(gDrift,Math.abs(a-b));
+      else if(Array.isArray(a)&&Array.isArray(b))for(let i=0;i<a.length;i++)scan(a[i],b[i]);
+      else if(a&&b&&typeof a==='object')for(const k in a)scan(a[k],b[k]);
+    };
+    scan(before,JSON.parse(JSON.stringify(ids.map(id=>byId(id)))));
+    assert.ok(gDrift<1e-9,`group scale round-trips restore pen/connector geometry (max drift ${gDrift})`);
+    const z1=Shape.make('line',{x1:100,y1:100,x2:100,y2:200,size:2}),z2=Shape.make('line',{x1:100,y1:220,x2:100,y2:260,size:2});
+    Store.commit({op:'add',shape:z1});Store.commit({op:'add',shape:z2});
+    const zids=[z1.id,z2.id];state.selection=new Set(zids);grab(zids);
+    const zb=ptr.gBox;_gresizeDrag({x:zb.x+zb.w*8,y:zb.y+zb.h*8},false,false);
+    const zlive=zids.map(byId),zbb=G.bboxAll(zlive);
+    assert.ok(zlive.every(s=>[s.x1,s.y1,s.x2,s.y2].every(Number.isFinite))&&zbb.w>0&&zbb.h>0,'zero-core-width line groups scale without NaN or collapse');
+    ptr.dragKind=null;ptr.gOrig=null;ptr.gBox=null;ptr.gPad=null;
+    console.log('  ✓ scale round-trip: pen + group point geometry restore after extreme scaling (wave5-board16, 4 asserts)');
+  }
+
+
   // ADR-0057: rotation knob for point geometry + multi-selection — getRotHandle
   // now anchors over any bbox; _grotDrag applies a DELTA angle from the grab
   // direction through _rotShape (orig→live each frame); _grotCommit batches
@@ -14616,7 +14672,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1881; // prev 1879 + 2 inverse-rotation round-trip regression asserts (wave5-board15)
+  pass += 1886; // prev 1881 + 5 scale round-trip regression asserts (wave5-board16)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
