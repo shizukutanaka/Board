@@ -6442,6 +6442,7 @@ function doClearAll(){
 function doAlign(dir){
   const sel=_selUL();
   if(_ln(sel)<2)return;
+  _pu(sel,..._sh().filter(s=>_gi(s)&&_ul(s)&&_pgOk(s)&&!sel.includes(s)&&sel.some(t=>_gi(t)===_gi(s))))
   // Frame-aware: shapes fully inside a selecte
   // (parity with drag/nudge; mirrors withFrame
   const frameOf=_frameOf(sel); // childId → frameId (unit key for unitMap)
@@ -6454,27 +6455,27 @@ function doAlign(dir){
   for(const s of sel)if(_gi(s))U(s.id,_gi(s));
   for(const s of sel){const k=F(s.id);if(!um.has(k))um.set(k,{shapes:[],b:null});um.get(k).shapes.push(s)}
   for(const u of um.values())u.b=_bA(u.shapes);
-  const units=[...um.values()].filter(u=>u.b);
+  const units=[...um.values()].filter(u=>u.b),bm=f=>units.map(({b})=>f(b));
   if(_ln(units)<2)return;
   // Capture before state (full shape clone)
   const beforeSnap=sel.map(clone);
   const mv=(u,dx,dy)=>{for(const s of u.shapes)_sT2(s,dx,dy)};
   switch(dir){
-    case 'left':{const mn=_min(...units.map(({b})=>b.x));for(const u of units)mv(u,mn-u.b.x,0);break}
-    case 'right':{const mx=_max(...units.map(({b})=>b.x+b.w));for(const u of units)mv(u,mx-u.b.x-u.b.w,0);break}
-    case 'cx':{const cx=(_min(...units.map(({b})=>b.x))+_max(...units.map(({b})=>b.x+b.w)))/2;for(const u of units)mv(u,cx-u.b.x-u.b.w/2,0);break}
-    case 'top':{const mn=_min(...units.map(({b})=>b.y));for(const u of units)mv(u,0,mn-u.b.y);break}
-    case 'bottom':{const mx=_max(...units.map(({b})=>b.y+b.h));for(const u of units)mv(u,0,mx-u.b.y-u.b.h);break}
-    case 'cy':{const cy=(_min(...units.map(({b})=>b.y))+_max(...units.map(({b})=>b.y+b.h)))/2;for(const u of units)mv(u,0,cy-u.b.y-u.b.h/2);break}
+    case 'left':{const mn=_min(...bm(b=>b.x));for(const u of units)mv(u,mn-u.b.x,0);break}
+    case 'right':{const mx=_max(...bm(b=>b.x+b.w));for(const u of units)mv(u,mx-u.b.x-u.b.w,0);break}
+    case 'cx':{const cx=(_min(...bm(b=>b.x))+_max(...bm(b=>b.x+b.w)))/2;for(const u of units)mv(u,cx-u.b.x-u.b.w/2,0);break}
+    case 'top':{const mn=_min(...bm(b=>b.y));for(const u of units)mv(u,0,mn-u.b.y);break}
+    case 'bottom':{const mx=_max(...bm(b=>b.y+b.h));for(const u of units)mv(u,0,mx-u.b.y-u.b.h);break}
+    case 'cy':{const cy=(_min(...bm(b=>b.y))+_max(...bm(b=>b.y+b.h)))/2;for(const u of units)mv(u,0,cy-u.b.y-u.b.h/2);break}
     case 'hspace':{
       units.sort((a,b)=>a.b.x-b.b.x);
       const totalW=units.reduce((s,{b})=>s+b.w,0);
-      const gap=(_max(...units.map(({b})=>b.x+b.w))-_min(...units.map(({b})=>b.x))-totalW)/(_ln(units)-1);
+      const gap=(_max(...bm(b=>b.x+b.w))-_min(...bm(b=>b.x))-totalW)/(_ln(units)-1);
       let x0=units[0].b.x;for(const u of units){mv(u,x0-u.b.x,0);x0+=u.b.w+gap}break}
     case 'vspace':{
       units.sort((a,b)=>a.b.y-b.b.y);
       const totalH=units.reduce((s,{b})=>s+b.h,0);
-      const gap2=(_max(...units.map(({b})=>b.y+b.h))-_min(...units.map(({b})=>b.y))-totalH)/(_ln(units)-1);
+      const gap2=(_max(...bm(b=>b.y+b.h))-_min(...bm(b=>b.y))-totalH)/(_ln(units)-1);
       let y0=units[0].b.y;for(const u of units){mv(u,0,y0-u.b.y);y0+=u.b.h+gap2}break}
     // ADR-0107: reflow units into a compact grid (Figma «Tidy up»).
     // Reading order (y then x), cols=ceil(sqrt(n

@@ -10037,6 +10037,33 @@ try {
     console.log('  ✓ doAlign: grouped shapes move as a unit, internal spacing preserved; undo restores');
   }
 
+  // wave5-board25: a partial selection naming one group member must still move the
+  // whole group as one unit. Marquee/select-same-type can legitimately produce
+  // {one group member + outsider}; unioning that member with its groupId without
+  // expanding the membership moves only the selected member and tears the group.
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+    const pgA=Shape.make('rect',{x:100,y:0,w:20,h:20});
+    const pgB=Shape.make('ellipse',{x:200,y:0,w:20,h:20});
+    const pgC=Shape.make('rect',{x:0,y:0,w:20,h:20});
+    for(const s of [pgA,pgB,pgC])Store.commit({op:'add',shape:s});
+    state.selection=new Set([pgA.id,pgB.id]);
+    doGroup();
+    state.selection=new Set([pgA.id]);
+    selectSameType();               // legitimate partial selection: rects only, so the ellipse mate is left out
+    assert.ok(state.selection.has(pgC.id)&&!state.selection.has(pgB.id),'partial-group setup: outsider rect selected, ellipse mate omitted');
+    doAlign('left');
+    assert.strictEqual(byId(pgA.id).x,0,'partial-group align: selected member lands on the left edge');
+    assert.strictEqual(byId(pgB.id).x,100,'partial-group align: unselected mate follows with spacing preserved');
+    assert.strictEqual(byId(pgB.id).x-byId(pgA.id).x,100,'partial-group align: internal displacement unchanged');
+    const pgOp=state.history[state.histIdx];
+    assert.strictEqual(pgOp.after.length,3,'partial-group align: one batch op covers both members + outsider');
+    Store.undo();
+    assert.strictEqual(byId(pgA.id).x,100,'partial-group align undo: selected member restored');
+    assert.strictEqual(byId(pgB.id).x,200,'partial-group align undo: unselected mate restored atomically');
+    console.log('  ✓ doAlign: partial group selection expands to the whole group atomically (wave5-board25, 7 asserts)');
+  }
+
   // v1.7.00: doAlign must move frame children with the frame (parity with drag/nudge)
   // Before fix: selecting a frame + another shape and aligning moved the frame but left
   // frame children behind (same gap as nudge had before v1.6.75). After fix: children
@@ -14958,7 +14985,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1943; // prev 1928 + 15 new-text editing format/type round-trip regression asserts (wave5-board24)
+  pass += 1950; // prev 1943 + 7 partial-group align atomicity regression asserts (wave5-board25)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
