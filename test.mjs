@@ -1202,7 +1202,7 @@ const checks = [
   ['drag-drop image import has img.onerror toast', html.includes("img.onerror=()=>_wT('imgErr');") ],
   ['image import (shared _imgImportFile) has reader.onerror toast', html.includes("function _imgImportFile(") && html.includes("reader.onerror=()=>_wT('imgErr');")],
   ['context menu deduplicates consecutive separators', html.includes(".filter((it,i,a)=>!(it==='sep'&&(i===0||i===_ln(a)-1||a[i-1]==='sep')))")],
-  ['doDuplicate does not clobber clipboard (uses _placeCopies, not state.clipboard=)', html.includes("_placeCopies(sel,_dd().x,_dd().y):_placeCopies(sel);   // independent of _cl()") && html.includes("function _placeCopies(srcShapes")],
+  ['doDuplicate does not clobber clipboard (uses _placeCopies, not state.clipboard=)', html.includes("_pCA(sel,_dd().x,_dd().y):_pCA(sel);   // independent of _cl()") && html.includes("function _placeCopies(srcShapes")],
   // v1.6.71: import sites clear stale selection + wclock (mirror replace op's _apply)
   ['dc.onclose drops _dcQ backlog so reconnect sends (ADR-0446)', /this\.dc\.onclose=\(\)=>\{[^}]*this\._dcQ=null/.test(html)],
   ['importBoard clears selection+wclock on whole-board swap', html.includes("_rs(shapes.map(clone));   // ADR-0009\n      _pgAdopt(d.pages,d.curPg);") && html.includes("_scl();state.wclock={};\n      _docN(d);")],
@@ -1219,7 +1219,7 @@ const checks = [
   // v1.6.73: doAlign skips locked shapes (parity with doDelete/doRotate/doFlip)
   ['doAlign filters locked shapes', html.includes("const sel=_selUL();\n  if(_ln(sel)<2)return;")],
   // v1.6.74: _placeCopies remaps connector bindings (sh.a/sh.b) within pasted set
-  ['_placeCopies pre-generates per-copy ids plus first-binding idMap for two-pass connector remapping', html.includes("const copyIds=srcShapes.map(()=>uid());") && html.includes("srcShapes.forEach((o,i)=>idMap.has(o.id)||idMap.set(o.id,copyIds[i]));")],
+  ['_placeCopies pre-generates per-copy ids plus first-binding idMap for two-pass connector remapping', html.includes("copyIds=srcShapes.map(()=>uid());") && html.includes("srcShapes.forEach((o,i)=>idMap.has(o.id)||idMap.set(o.id,copyIds[i]));")],
   ['_placeCopies remaps sh.a and sh.b to new ids', html.includes("if(sh.a&&idMap.has(sh.a))sh.a=idMap.get(sh.a);") && html.includes("if(sh.b&&idMap.has(sh.b))sh.b=idMap.get(sh.b);")],
   // v1.6.75: keyboard nudge parity with pointer-drag (frame children follow + skip locked)
   ['withFrameChildren helper shared by drag + nudge', html.includes("function withFrameChildren(ids)") && html.includes("const dragIds=withFrameChildren(_sl());")],
@@ -9517,6 +9517,77 @@ try {
     console.log('  ✓ doDuplicate: frame duplication includes children (withFrameChildren parity with drag/nudge)');
   }
 
+  // wave5-board29: geometric frame membership makes an overlapping frame copy adopt
+  // the original frame's contents (and vice versa). Automatic duplicate/paste must
+  // therefore place frame copies clear of every existing frame; explicit paste-in-place
+  // remains exact. Before the fix the first duplicate overlapped by only +20,+20 and
+  // each frame claimed the other generation's child; repeated duplication snowballed
+  // because each overlapped copy picked up the previous generation again.
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    state.seq=0;state.seenOps=new Set();state.wclock={};state.pages=null;state.curPg=null;
+    state.dupIds=new Set();state.dupDelta=null;
+    const fr29=Shape.make('frame',{x:0,y:0,w:300,h:300});
+    const ch29=Shape.make('rect',{x:50,y:50,w:40,h:40});
+    Store.commit({op:'add',shape:fr29});
+    Store.commit({op:'add',shape:ch29});
+    state.selection=new Set([fr29.id]);
+    doDuplicate();
+    const cf29=state.shapes.find(s=>s.type==='frame'&&s.id!==fr29.id);
+    const cc29=state.shapes.find(s=>s.type==='rect'&&s.id!==ch29.id);
+    assert.ok(cf29&&cc29,'frame dup independence: frame and child copies exist');
+    const fb29=G.bbox(cf29),ofb29=G.bbox(byId(fr29.id));
+    assert.ok(!(fb29.x<ofb29.x+ofb29.w&&fb29.x+fb29.w>ofb29.x&&fb29.y<ofb29.y+ofb29.h&&fb29.y+fb29.h>ofb29.y),
+      'frame dup independence: copied frame does not overlap the source frame');
+    const origMembers=withFrameChildren(new Set([fr29.id]));
+    const copyMembers=withFrameChildren(new Set([cf29.id]));
+    assert.ok(origMembers.has(ch29.id),'frame dup independence: source frame keeps its own child');
+    assert.ok(!origMembers.has(cc29.id),'frame dup independence: source frame does not claim the copied child');
+    assert.ok(copyMembers.has(cc29.id),'frame dup independence: copied frame keeps its own child');
+    assert.ok(!copyMembers.has(ch29.id),'frame dup independence: copied frame does not claim the source child');
+    doDuplicate();
+    doDuplicate();
+    assert.strictEqual(state.shapes.length,8,'frame dup independence: four generations are exactly 4×(frame+child), no snowball');
+    assert.strictEqual(state.shapes.filter(s=>s.type==='frame').length,4,'frame dup independence: four frames after two repeat duplications');
+    assert.strictEqual(state.shapes.filter(s=>s.type==='rect').length,4,'frame dup independence: four child rects after two repeat duplications');
+    console.log('  ✓ frame duplicate: automatic placement avoids cross-generation frame ownership (wave5-board29, 9 asserts)');
+  }
+
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.selection=new Set();
+    state.seq=0;state.seenOps=new Set();state.wclock={};state.pages=null;state.curPg=null;
+    state.viewport={x:0,y:0,zoom:1};state.dupIds=new Set();state.dupDelta=null;
+    const pf29=Shape.make('frame',{x:250,y:200,w:300,h:200});
+    const pc29=Shape.make('rect',{x:300,y:250,w:40,h:40});
+    Store.commit({op:'add',shape:pf29});
+    Store.commit({op:'add',shape:pc29});
+    state.selection=new Set([pf29.id]);
+    doCopy();
+    _resetPasteClipboard();
+    doPaste();
+    const pcf29=state.shapes.find(s=>s.type==='frame'&&s.id!==pf29.id);
+    const pcc29=state.shapes.find(s=>s.type==='rect'&&s.id!==pc29.id);
+    assert.ok(pcf29&&pcc29,'frame paste independence: frame and child copies exist');
+    const pfm=withFrameChildren(new Set([pf29.id]));
+    const pcm=withFrameChildren(new Set([pcf29.id]));
+    assert.ok(!pfm.has(pcc29.id),'frame paste independence: source frame does not claim pasted child');
+    assert.ok(!pcm.has(pc29.id),'frame paste independence: pasted frame does not claim source child');
+    assert.ok(pfm.has(pc29.id),'frame paste independence: source frame keeps its own child');
+    assert.ok(pcm.has(pcc29.id),'frame paste independence: pasted frame keeps its own child');
+    doPaste();doPaste();
+    assert.strictEqual(state.shapes.length,8,'frame paste independence: three pastes add exactly three frame+child pairs');
+    const allF29=state.shapes.filter(s=>s.type==='frame'),allR29=state.shapes.filter(s=>s.type==='rect');
+    assert.strictEqual(allF29.length,4,'frame paste independence: original plus three pasted frames');
+    assert.strictEqual(allR29.length,4,'frame paste independence: original child plus three pasted children');
+    let overlap29=false;
+    for(let i=0;i<allF29.length;i++)for(let j=i+1;j<allF29.length;j++){
+      const A29=allF29[i],B29=allF29[j];
+      if(A29.x<B29.x+B29.w&&A29.x+A29.w>B29.x&&A29.y<B29.y+B29.h&&A29.y+A29.h>B29.y)overlap29=true;
+    }
+    assert.ok(!overlap29,'frame paste independence: repeated pastes never overlap frames');
+    console.log('  ✓ frame paste: viewport paste avoids overlap-adopting the source contents, repeats tile (wave5-board29, 9 asserts)');
+  }
+
   // v1.6.78: doDelete clears stale connector bindings atomically inside the del op.
   // Before fix: when rA (the bound shape) is deleted, arrow.a stays as rA.id (dangling).
   // connEnds falls back to the arrow's draw-time x1,y1 — NOT where rA actually was.
@@ -15088,7 +15159,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1975; // prev 1950 + 25 save/reload race regression asserts (wave5-board27)
+  pass += 1993; // prev 1975 + 18 frame duplication independence regression asserts (wave5-board29)
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
