@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 560 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget
+const RAW_CEILING = 561 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget; +1KB for ADR-0792 (exc export byte gate)
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (560KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (561KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -12933,6 +12933,23 @@ try {
      const mlRt=excToShapes(JSON.stringify(mlScene));
      assert.strictEqual(mlRt.find(s=>s.type==='text')?.text,'first\nsecond\n  indented','round-trip: standalone text keeps newlines and indentation');
      assert.strictEqual(mlRt.find(s=>s.type==='sticky')?.text,'note\nline2','round-trip: sticky container text keeps newlines');}
+
+    // ADR-0792: an image whose bytes have not landed yet (received — `img` ref
+    // only, no dataUrl) must not kill the whole .excalidraw export. The element
+    // and its files entry stay home (the re-import drops byte-less images
+    // anyway); a caption still rides along as a free text.
+    {const pend={id:'pim',type:'image',x:0,y:0,w:10,h:10,img:'i3xabc',stroke:'#000',size:1,opacity:1};
+     const pendLbl={id:'pim2',type:'image',x:20,y:0,w:10,h:10,img:'i3xabd',label:'cap2',stroke:'#000',size:1,opacity:1};
+     const alien={id:'aim',type:'image',x:40,y:0,w:10,h:10,dataUrl:'not-a-data-url',stroke:'#000',size:1,opacity:1};
+     const box={id:'bx',type:'rect',x:0,y:20,w:40,h:40,stroke:'#000',fill:null,size:2,opacity:1};
+     const sc2=excScene([pend,pendLbl,alien,box]);
+     assert.ok(!sc2.elements.some(e=>e.type==='image'),'export: byte-less images emit no image element (ADR-0792)');
+     assert.ok(!sc2.files['fpim']&&!sc2.files['fpim2']&&!sc2.files['faim'],'export: no files entries for byte-less images (ADR-0792)');
+     assert.ok(sc2.elements.some(e=>e.type==='rectangle'&&e.id==='bx'),'export: other shapes still export (ADR-0792)');
+     assert.ok(sc2.elements.some(e=>e.type==='text'&&e.text==='cap2'),'export: caption of a byte-less image survives as free text (ADR-0792)');
+     const rt3=excToShapes(JSON.stringify(sc2));
+     assert.ok(rt3.some(s=>s.type==='text'&&s.text==='cap2'),'round-trip: orphaned caption imports as a text shape (ADR-0792)');
+     assert.ok(!rt3.some(s=>s.type==='image'),'round-trip: no byte-less image shape is recreated (ADR-0792)');}
 
     // ADR-0338: excalidraw head enum mapping (open↔crowfoot etc.)
     {const a2=excToShapes(scene)[3];a2.head='open';a2.start=1;a2.startHead='bar';
