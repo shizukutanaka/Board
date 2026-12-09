@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 562 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget; +1KB for ADR-0792 (exc export byte gate); +1KB for ADR-0793 (pending-image export warning)
+const RAW_CEILING = 563 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget; +1KB for ADR-0792 (exc export byte gate); +1KB for ADR-0793 (pending-image export warning); +1KB for ADR-0794 (embed/clipboard pending-image warnings)
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (562KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (563KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -809,6 +809,12 @@ const checks = [
   ['share refresh toggles pending-image warn', html.includes("_hdn(_g('shareWarnImg'),!_pendImgN(_sh()))") && html.includes("_hdn(_g('shareWarnImg'),true)")],
   ['.board export warns instead of ok toast when images pending', html.includes("if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exportedBoard')")],
   ['i18n has exportImgPending/shareImgPending ja+en', html.includes("exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません'") && html.includes("exportImgPending:'⚠ Saved, but images still being received will not display when opened'") && html.includes("shareImgPending:'⚠ 受信途中の画像はリンク先で表示されません'") && html.includes("shareImgPending:'⚠ Images still being received will not display at this link'")],
+  // ADR-0794: pending-image warning on PNG/SVG embeds + clipboard copies
+  ['PNG export warns instead of ok toast when images pending', html.includes("if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exported')")],
+  ['SVG export warns instead of ok toast when images pending', html.includes("if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exportedSVG')")],
+  ['PNG copy warns instead of copied toast when images pending', html.includes("_pendImgN(shapes)?_wT('copyImgPending'):_oT('copied')")],
+  ['SVG/board-JSON copy warns on success when images pending', (html.match(/cp\.then\(ok=>_wT\(ok\?'copyImgPending':'copyFailed'\)\)/g)||[]).length===2],
+  ['i18n has copyImgPending ja+en', html.includes("copyImgPending:'⚠ コピーしましたが、受信途中の画像は貼り付け先で表示されません'") && html.includes("copyImgPending:'⚠ Copied, but images still being received will not display where pasted'")],
   // v1.7.99: ADR-0041 DOM mirror a11y
   ['mirror region + list exist', html.includes('id="shapeMirror"') && html.includes('id="shapeMirrorList"')],
   ['mirror capped by MIRROR_MAX', html.includes('MIRROR_MAX') && html.includes('_min(_ln(_mv),MIRROR_MAX)')],
@@ -1726,7 +1732,7 @@ try {
              doAlign, doFlip, snapV, snapPt,
              getHandles, applyResize, resizeSnap, handleCursor, getRotHandle,
              doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
-             copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
+             copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, copySVG, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
              _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
              _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _pendImgN, _round, _syncTextFinalize,
              _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
@@ -1755,10 +1761,10 @@ try {
           doAlign, doFlip, snapV, snapPt,
           getHandles, applyResize, resizeSnap, handleCursor, getRotHandle,
           doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
-          copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
+          copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, copySVG, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
           _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
           _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _pendImgN, _round, _syncTextFinalize,
-          _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, zoomAt, reverseConn, unbindSelection,
+          _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, _getT, zoomAt, reverseConn, unbindSelection,
           flushErase, _pushEraseBatch, _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
           exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
           _onBtnInstall, _getInstallPrompt, _setInstallPrompt,
@@ -12973,6 +12979,34 @@ try {
      const ex=roundShapesForExport([pend])[0];
      assert.ok(!('img' in ex)&&!('dataUrl' in ex),'export: pending image serializes with neither ref nor bytes — the loss the warning names (ADR-0793)');}
 
+    // ADR-0794: the PNG/SVG scene embeds (ADR-0786) and the clipboard copies
+    // ride the same serialization boundary as .board — a byte-less image is
+    // embedded/copied as a hollow shape that can never resolve on the other
+    // side — so those surfaces warn like exportBoard does (ADR-0793) instead
+    // of reporting plain success. Measured pre-fix: all four surfaces below
+    // toasted plain ok ('PNG exported' / 'SVG exported' / 'Copied').
+    {const pend={id:'pim',type:'image',x:0,y:0,w:10,h:10,img:'i3xabc',stroke:'#000',size:1,opacity:1};
+     const okImg={id:'oim',type:'image',x:60,y:0,w:10,h:10,dataUrl:'data:image/png;base64,iVBORw0KGgo=',stroke:'#000',size:1,opacity:1};
+     const box={id:'bx',type:'rect',x:0,y:20,w:40,h:40,stroke:'#000',fill:null,size:2,opacity:1};
+     const svgP=buildSVG([pend,box],'#fff',sceneJSON([pend,box]));
+     assert.ok(!svgP.includes('<image'),'SVG embed: byte-less image emits no <image> element (ADR-0794)');
+     const hollow=JSON.parse(_svgScene(svgP)).shapes.find(s=>s.id==='pim');
+     assert.ok(hollow&&!('img' in hollow)&&!('dataUrl' in hollow),'SVG embed: embedded scene carries the image hollow — the loss the warning names (ADR-0794)');
+     const realSecure=fakeWin.isSecureContext;fakeWin.isSecureContext=true;
+     const toasts=[];const _ot=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+     try{
+       exportSVG([pend,box]);
+       exportPNG([pend,box]);await new Promise(r=>setTimeout(r,60));
+       copyBoardJSON([pend,box]);await new Promise(r=>setTimeout(r,60));
+       copySVG([pend,box]);await new Promise(r=>setTimeout(r,60));
+       exportSVG([okImg,box]);
+       copyBoardJSON([okImg,box]);await new Promise(r=>setTimeout(r,60));
+     }finally{UI.toast=_ot;fakeWin.isSecureContext=realSecure}
+     assert.deepStrictEqual(toasts.map(x=>x[0]),['warn','warn','warn','warn','ok','ok'],'embed/clipboard exports warn while images are pending, plain ok once landed (ADR-0794)');
+     assert.ok(toasts[0][1]===_getT().exportImgPending&&toasts[1][1]===_getT().exportImgPending,'PNG/SVG file exports use the exportImgPending warning (ADR-0794)');
+     assert.ok(toasts[2][1]===_getT().copyImgPending&&toasts[3][1]===_getT().copyImgPending,'clipboard copies use the copyImgPending warning (ADR-0794)');
+     console.log('  ✓ PNG/SVG embed + clipboard copies warn on pending images (ADR-0794, 5 asserts)');}
+
     // ADR-0338: excalidraw head enum mapping (open↔crowfoot etc.)
     {const a2=excToShapes(scene)[3];a2.head='open';a2.start=1;a2.startHead='bar';
      const el2=excScene([a2]).elements.find(e=>e.type==='arrow');
@@ -15198,7 +15232,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1993; // prev 1975 + 18 frame duplication independence regression asserts (wave5-board29)
+  pass += 1998; // prev 1993 + 5 ADR-0794 embed/clipboard pending-image warning asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);

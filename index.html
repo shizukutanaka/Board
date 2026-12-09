@@ -955,7 +955,7 @@ const I18N={
     pledgeLine:'広告なし・追跡なし。ボードはこの端末の中だけにあり、どこへも送られません。',
     sampleTitle:'Board へようこそ',sampleSticky:'付箋にアイデアをメモ',sampleIdea:'考えをスケッチ',sampleGoal:'ゴールに整える',sampleArrow:'つなぐ',sampleHint:'サンプルボードです。ドラッグで移動、ペンで描画、? でショートカット。全部消せば白紙から始められます',
     saved:'保存済み',savedNow:'たった今',savedAgo:'秒前',
-    exported:'PNGを書き出しました',exportedSVG:'SVGを書き出しました',exportedBoard:'.boardファイルを保存しました',exportedExc:'.excalidrawファイルを保存しました',exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません',loadedBoard:'ボードを読み込みました',
+    exported:'PNGを書き出しました',exportedSVG:'SVGを書き出しました',exportedBoard:'.boardファイルを保存しました',exportedExc:'.excalidrawファイルを保存しました',exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません',copyImgPending:'⚠ コピーしましたが、受信途中の画像は貼り付け先で表示されません',loadedBoard:'ボードを読み込みました',
     imagePasted:'画像を貼り付けました',empty:'キャンバスが空',
     noSelection:'選択なし',alreadySnapped:'既にグリッド上です',nothingLocked:'ロックされた図形はありません',styleCopied:'スタイルコピー',stylePasted:'スタイル適用',
     selectTwo:'2つ以上選択してください',framed:'フレームで包みました',grouped:'グループ化',noGroup:'グループなし',
@@ -1042,7 +1042,7 @@ const I18N={
     pledgeLine:'No ads. No tracking. Your board lives only on this device — it is sent nowhere.',
     sampleTitle:'Welcome to Board',sampleSticky:'Sticky notes capture quick ideas',sampleIdea:'Sketch a thought',sampleGoal:'Shape the goal',sampleArrow:'connect',sampleHint:'Sample board: drag to move, draw with the pen, press ? for shortcuts. Delete all of this to start blank.',
     saved:'saved',savedNow:'just now',savedAgo:'s ago',
-    exported:'PNG exported',exportedSVG:'SVG exported',exportedBoard:'Board file saved',exportedExc:'Excalidraw file saved',exportImgPending:'⚠ Saved, but images still being received will not display when opened',loadedBoard:'Board loaded',
+    exported:'PNG exported',exportedSVG:'SVG exported',exportedBoard:'Board file saved',exportedExc:'Excalidraw file saved',exportImgPending:'⚠ Saved, but images still being received will not display when opened',copyImgPending:'⚠ Copied, but images still being received will not display where pasted',loadedBoard:'Board loaded',
     imagePasted:'Image pasted',empty:'Canvas is empty',
     noSelection:'No selection',alreadySnapped:'Already on grid',nothingLocked:'No locked shapes',styleCopied:'Style copied',stylePasted:'Style applied',
     selectTwo:'Select 2 or more',framed:'Wrapped in frame',grouped:'Grouped',noGroup:'No group',
@@ -6838,7 +6838,7 @@ function exportPNG(shapes=_shV(),scale){   // ADR-0658
     const a=_ce('a');
     a.href=url;a.download=`${_dn()||'board'}${scale&&scale!==2?'@'+scale+'x':''}.png`;
     _clk(a);_rO(url);
-    _oT('exported');
+    if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exported');   // ADR-0794
   },scale);
 }
 // Copy the board PNG to the OS clipboard (Excalidraw parity). No shortcut —
@@ -6848,7 +6848,7 @@ function copyPNG(shapes=_shV()){   // ADR-0658
   _renderPngBlob(shapes,bl=>{
     if(!bl){_eT(_EF);return}
     _nc().write([new ClipboardItem({'image/png':bl})]).then(
-      ()=>_oT('copied'),
+      ()=>_pendImgN(shapes)?_wT('copyImgPending'):_oT('copied'),   // ADR-0794
       ()=>_wT(_CF));
   });
 }
@@ -6858,7 +6858,8 @@ function copyPNG(shapes=_shV()){   // ADR-0658
 function copySVG(shapes=_shV()){   // ADR-0658
   const svg=buildSVG(shapes,_p(),sceneJSON(shapes));   // ADR-0786
   if(svg===null){_wT(_EM);return}
-  _cpT(copyText(svg));
+  const cp=copyText(svg);
+  if(_pendImgN(shapes))cp.then(ok=>_wT(ok?'copyImgPending':'copyFailed'));else _cpT(cp);   // ADR-0794
 }
 // ADR-0089: replace image bytes in place — same frame position/width, height
 // follows the new aspect. One style op so undo restores bytes AND geometry.
@@ -6912,7 +6913,7 @@ function exportSVG(shapes=_shV()){   // ADR-0658
   const a=_ce('a');
   a.href=url;a.download=`${_dn()||'board'}.svg`;
   _clk(a);_rO(url);
-  _oT('exportedSVG');
+  if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exportedSVG');   // ADR-0794
 }
 function exportBoard(shapes=_sh()){                       // ADR-0114: optional selection subset
   if(!_ln(shapes)){_wT(_EM);return}
@@ -7863,7 +7864,8 @@ function importBoardText(txt,wp){
 // a file round-trip.
 function copyBoardJSON(shapes=_sh()){
   if(!_ln(shapes)){_wT(_EM);return}
-  _cpT(copyText(_JS({v:V,docName:_dn(),pages:state.pages,curPg:state.curPg,shapes:roundShapesForExport(shapes)})));
+  const cp=copyText(_JS({v:V,docName:_dn(),pages:state.pages,curPg:state.curPg,shapes:roundShapesForExport(shapes)}));
+  if(_pendImgN(shapes))cp.then(ok=>_wT(ok?'copyImgPending':'copyFailed'));else _cpT(cp);   // ADR-0794
 }
 function importExcFile(file,wp){
   if(_bigFile(file)){_wT(_IB);return}
@@ -8823,7 +8825,9 @@ function roundShapesForExport(shapes,dp=2){
 // into the sender's own blob store) and no dataUrl rides along, so the shape
 // reaches the receiver as a placeholder that can never resolve. Count them so
 // the .board / share surfaces can warn instead of silently shipping the loss
-// (same data:image gate as excScene / buildSVG — ADR-0792).
+// (same data:image gate as excScene / buildSVG — ADR-0792). ADR-0794: the
+// PNG/SVG scene embeds and the clipboard copies ride the same boundary and
+// warn through this same count.
 function _pendImgN(shapes){let n=0;for(const s of shapes)if(_im(s)&&!(_iS(_du(s))&&_sw(_du(s),'data:image/')))n++;return n}
 // Compact, dependency-free encoding. Works for any size up to ~2MB URL-safe.
 const Share={
