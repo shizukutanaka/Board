@@ -741,6 +741,7 @@ body{visibility:visible}
     <p class="sub share-warn" id="shareWarnPlain" data-t="shareUrlWarn">⚠ 盤面の内容はURLに埋め込まれます(圧縮のみ・暗号化なし)。リンクを知る人は誰でも閲覧できます。</p>
     <p class="sub" id="shareWarnEnc" hidden data-t="shareUrlNoteEnc">🔒 盤面は暗号化されてURLに埋め込まれます。鍵はリンク内に含まれ、リンクを知る人だけが開けます。</p>
     <p class="sub share-warn" id="shareWarnLong" hidden data-t="shareUrlTooLong">⚠ URL が非常に長いため、チャット経由だと切り詰められる恐れがあります。大きい盤面は .board エクスポート (⌘⇧S) の方が確実です。</p>
+    <p class="sub share-warn" id="shareWarnImg" hidden data-t="shareImgPending">⚠ 受信途中の画像はリンク先で表示されません。</p>
 
     <details class="share-details">
       <summary data-t="sharePeer">相手と直接つなぐ (実験的)</summary>
@@ -954,7 +955,7 @@ const I18N={
     pledgeLine:'広告なし・追跡なし。ボードはこの端末の中だけにあり、どこへも送られません。',
     sampleTitle:'Board へようこそ',sampleSticky:'付箋にアイデアをメモ',sampleIdea:'考えをスケッチ',sampleGoal:'ゴールに整える',sampleArrow:'つなぐ',sampleHint:'サンプルボードです。ドラッグで移動、ペンで描画、? でショートカット。全部消せば白紙から始められます',
     saved:'保存済み',savedNow:'たった今',savedAgo:'秒前',
-    exported:'PNGを書き出しました',exportedSVG:'SVGを書き出しました',exportedBoard:'.boardファイルを保存しました',exportedExc:'.excalidrawファイルを保存しました',loadedBoard:'ボードを読み込みました',
+    exported:'PNGを書き出しました',exportedSVG:'SVGを書き出しました',exportedBoard:'.boardファイルを保存しました',exportedExc:'.excalidrawファイルを保存しました',exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません',loadedBoard:'ボードを読み込みました',
     imagePasted:'画像を貼り付けました',empty:'キャンバスが空',
     noSelection:'選択なし',alreadySnapped:'既にグリッド上です',nothingLocked:'ロックされた図形はありません',styleCopied:'スタイルコピー',stylePasted:'スタイル適用',
     selectTwo:'2つ以上選択してください',framed:'フレームで包みました',grouped:'グループ化',noGroup:'グループなし',
@@ -998,6 +999,7 @@ const I18N={
     shareEncLabel:'🔒 暗号化リンク (推奨)',
     shareUrlWarn:'⚠ 盤面の内容はURLに埋め込まれます(圧縮のみ・暗号化なし)。リンクを知る人は誰でも閲覧できます。',
     shareUrlTooLong:'⚠ URL が非常に長いため、チャット経由だと切り詰められる恐れがあります。大きい盤面は .board エクスポート (⌘⇧S) の方が確実です。',
+    shareImgPending:'⚠ 受信途中の画像はリンク先で表示されません',
     shareExportFailed:'共有リンクの生成に失敗しました',
     shareUrlNoteEnc:'🔒 盤面は暗号化されてURLに埋め込まれます。鍵はリンク内に含まれ、リンクを知る人だけが開けます。',
     shareNoKey:'このリンクには復号鍵がありません',shareBadKey:'復号できませんでした — リンクが壊れているか、鍵が一致しません',shareNoCrypto:'この環境では暗号化リンクを開けません(セキュアコンテキストが必要です)',
@@ -1040,7 +1042,7 @@ const I18N={
     pledgeLine:'No ads. No tracking. Your board lives only on this device — it is sent nowhere.',
     sampleTitle:'Welcome to Board',sampleSticky:'Sticky notes capture quick ideas',sampleIdea:'Sketch a thought',sampleGoal:'Shape the goal',sampleArrow:'connect',sampleHint:'Sample board: drag to move, draw with the pen, press ? for shortcuts. Delete all of this to start blank.',
     saved:'saved',savedNow:'just now',savedAgo:'s ago',
-    exported:'PNG exported',exportedSVG:'SVG exported',exportedBoard:'Board file saved',exportedExc:'Excalidraw file saved',loadedBoard:'Board loaded',
+    exported:'PNG exported',exportedSVG:'SVG exported',exportedBoard:'Board file saved',exportedExc:'Excalidraw file saved',exportImgPending:'⚠ Saved, but images still being received will not display when opened',loadedBoard:'Board loaded',
     imagePasted:'Image pasted',empty:'Canvas is empty',
     noSelection:'No selection',alreadySnapped:'Already on grid',nothingLocked:'No locked shapes',styleCopied:'Style copied',stylePasted:'Style applied',
     selectTwo:'Select 2 or more',framed:'Wrapped in frame',grouped:'Grouped',noGroup:'No group',
@@ -1081,6 +1083,7 @@ const I18N={
     shareEncLabel:'🔒 Encrypted link (recommended)',
     shareUrlWarn:'⚠ Your board is embedded in the URL (compressed, NOT encrypted). Anyone with the link can read it.',
     shareUrlTooLong:'⚠ This URL is very long and may get truncated when shared over chat. For large boards, exporting .board (⌘⇧S) is more reliable.',
+    shareImgPending:'⚠ Images still being received will not display at this link',
     shareExportFailed:'Failed to build the share link',
     shareUrlNoteEnc:'🔒 Your board is encrypted inside the URL — the key travels in the link, so only people with the link can open it.',
     shareNoKey:'This link is missing its decryption key',shareBadKey:'Could not decrypt — the link is corrupt or the key does not match',shareNoCrypto:'Encrypted links cannot be opened in this context (a secure context is required)',
@@ -6917,7 +6920,7 @@ function exportBoard(shapes=_sh()){                       // ADR-0114: optional 
   const _bu=_oURL(new Blob([sceneJSON(shapes)],{type:'application/json'}));   // ADR-0393
   a.href=_bu;a.download=(_dn()||'board')+'.board';
   _clk(a);_rO(_bu);
-  _oT('exportedBoard');
+  if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exportedBoard');   // ADR-0793
 }
 // ---- ADR-0786: embed scene in PNG/SVG exports -------------------------------
 // Excalidraw parity: the exported image is its own source. PNG carries the
@@ -8815,6 +8818,13 @@ function roundShapesForExport(shapes,dp=2){
     return o;
   });
 }
+// ADR-0793: images whose bytes have not landed yet (`img` ref only — ADR-0035)
+// lose those bytes at this boundary: roundShapesForExport strips the ref (a key
+// into the sender's own blob store) and no dataUrl rides along, so the shape
+// reaches the receiver as a placeholder that can never resolve. Count them so
+// the .board / share surfaces can warn instead of silently shipping the loss
+// (same data:image gate as excScene / buildSVG — ADR-0792).
+function _pendImgN(shapes){let n=0;for(const s of shapes)if(_im(s)&&!(_iS(_du(s))&&_sw(_du(s),'data:image/')))n++;return n}
 // Compact, dependency-free encoding. Works for any size up to ~2MB URL-safe.
 const Share={
   // ADR-0015: AES-256-GCM. crypto.subtle exist
@@ -9548,11 +9558,13 @@ const UI={
         // ADR-0040: links this long get mangled by chat apps — nudge toward
         // .board export instead of letting the user send a broken link.
         _hdn(_g('shareWarnLong'),_ln(url)<=SHARE_URL_WARN);
+        _hdn(_g('shareWarnImg'),!_pendImgN(_sh()));   // ADR-0793
       }).catch(()=>{
         // ADR-0040: previously swallowed — a stale URL stayed in the
         // field and the user would copy a broken link.
         _g('shareUrl').value='';
         _hdn(_g('shareWarnLong'),true);
+        _hdn(_g('shareWarnImg'),true);
         _eT('shareExportFailed');
       });
     };
