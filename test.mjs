@@ -11,7 +11,7 @@ const readme = readFileSync('./README.md', 'utf8');
 const _codeVer = (html.match(/const V='([^']+)'/) || [])[1];
 // Size is no longer hard-capped (44KB gzip budget removed 2026-06-13). A loose raw
 // ceiling stays purely as a runaway-growth guard; gzip size is reported for visibility.
-const RAW_CEILING = 561 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget; +1KB for ADR-0792 (exc export byte gate)
+const RAW_CEILING = 562 * 1024;   // wave5-board27: snapshot existence-clock metadata needs ~5KB — ceiling remains a runaway-growth guard, not a hard budget; +1KB for ADR-0792 (exc export byte gate); +1KB for ADR-0793 (pending-image export warning)
 // Measured with Node's built-in zlib instead of shelling out to `gzip -9`: the CLI is
 // absent on stock Windows and on minimal CI images, and its output differed from zlib's
 // by ~750 bytes (differing memLevel defaults) — enough to swing the badge check below.
@@ -80,7 +80,7 @@ const checks = [
       .every(t => html.includes(`data-tool="${t}"`))],
   ['Keymap covers all tools',
     /KEYMAP\s*=\s*\{v:'select'[^}]+h:'hand'[^}]+p:'pen'/.test(html)],
-  ['Raw size under runaway ceiling (561KB)', _rawSize < RAW_CEILING],
+  ['Raw size under runaway ceiling (562KB)', _rawSize < RAW_CEILING],
   // v1.6.77: enforce docs-vs-reality — the README version badge must track `const V`.
   // Root cause of prior drift (README said 1.6.70 while code shipped 1.6.77): nothing
   // tied them. This check fails the build the moment a version bump forgets the README.
@@ -804,6 +804,11 @@ const checks = [
   ['overlong URL shows the warn', html.includes('_ln(url)<=SHARE_URL_WARN')],
   ['export failure clears field + toasts', html.includes("shareUrl').value=''") && html.includes("_eT('shareExportFailed')")],
   ['i18n has shareUrlTooLong/shareExportFailed ja+en', html.includes("shareUrlTooLong:'⚠ URL が非常に長い") && html.includes("shareUrlTooLong:'⚠ This URL is very long") && html.includes("shareExportFailed:'共有リンクの生成に失敗しました'") && html.includes("shareExportFailed:'Failed to build the share link'")],
+  // ADR-0793: pending-image warning on .board export + share modal
+  ['pending-image warn element exists in share modal', html.includes('id="shareWarnImg"') && html.includes('data-t="shareImgPending"')],
+  ['share refresh toggles pending-image warn', html.includes("_hdn(_g('shareWarnImg'),!_pendImgN(_sh()))") && html.includes("_hdn(_g('shareWarnImg'),true)")],
+  ['.board export warns instead of ok toast when images pending', html.includes("if(_pendImgN(shapes))_wT('exportImgPending');else _oT('exportedBoard')")],
+  ['i18n has exportImgPending/shareImgPending ja+en', html.includes("exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません'") && html.includes("exportImgPending:'⚠ Saved, but images still being received will not display when opened'") && html.includes("shareImgPending:'⚠ 受信途中の画像はリンク先で表示されません'") && html.includes("shareImgPending:'⚠ Images still being received will not display at this link'")],
   // v1.7.99: ADR-0041 DOM mirror a11y
   ['mirror region + list exist', html.includes('id="shapeMirror"') && html.includes('id="shapeMirrorList"')],
   ['mirror capped by MIRROR_MAX', html.includes('MIRROR_MAX') && html.includes('_min(_ln(_mv),MIRROR_MAX)')],
@@ -1723,7 +1728,7 @@ try {
              doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
              copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
              _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
-             _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
+             _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _pendImgN, _round, _syncTextFinalize,
              _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
              flushErase, _pushEraseBatch: (s) => _eraseBatch.push(s), _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
              exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
@@ -1752,7 +1757,7 @@ try {
           doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
           copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
           _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
-          _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _round, _syncTextFinalize,
+          _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _pendImgN, _round, _syncTextFinalize,
           _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, zoomAt, reverseConn, unbindSelection,
           flushErase, _pushEraseBatch, _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
           exportPNG, copyPNG, exportSVG, exportPDF, exportBoard, importBoard, _invalidateGrid, byId, eraseAt, _rs,
@@ -12950,6 +12955,23 @@ try {
      const rt3=excToShapes(JSON.stringify(sc2));
      assert.ok(rt3.some(s=>s.type==='text'&&s.text==='cap2'),'round-trip: orphaned caption imports as a text shape (ADR-0792)');
      assert.ok(!rt3.some(s=>s.type==='image'),'round-trip: no byte-less image shape is recreated (ADR-0792)');}
+
+    // ADR-0793: sceneJSON (.board / share link) keeps a byte-less image as a
+    // hollow shape — roundShapesForExport strips the `img` ref (a key into the
+    // sender's own store) and there is no dataUrl, so the bytes can never
+    // arrive at the receiver. _pendImgN counts exactly those shapes so the
+    // export surfaces can warn instead of silently shipping placeholders.
+    {const pend={id:'pim',type:'image',x:0,y:0,w:10,h:10,img:'i3xabc',stroke:'#000',size:1,opacity:1};
+     const pendLbl={id:'pim2',type:'image',x:20,y:0,w:10,h:10,img:'i3xabd',label:'cap2',stroke:'#000',size:1,opacity:1};
+     const alien={id:'aim',type:'image',x:40,y:0,w:10,h:10,dataUrl:'not-a-data-url',stroke:'#000',size:1,opacity:1};
+     const okImg={id:'oim',type:'image',x:60,y:0,w:10,h:10,dataUrl:'data:image/png;base64,iVBORw0KGgo=',stroke:'#000',size:1,opacity:1};
+     const box={id:'bx',type:'rect',x:0,y:20,w:40,h:40,stroke:'#000',fill:null,size:2,opacity:1};
+     assert.strictEqual(_pendImgN([pend]),1,'pending count: img-ref-only image counts (ADR-0793)');
+     assert.strictEqual(_pendImgN([pend,pendLbl,alien]),3,'pending count: labelled and non-data: images count too (ADR-0793)');
+     assert.strictEqual(_pendImgN([okImg,box]),0,'pending count: data:image image and non-images do not count (ADR-0793)');
+     assert.strictEqual(_pendImgN([]),0,'pending count: empty board (ADR-0793)');
+     const ex=roundShapesForExport([pend])[0];
+     assert.ok(!('img' in ex)&&!('dataUrl' in ex),'export: pending image serializes with neither ref nor bytes — the loss the warning names (ADR-0793)');}
 
     // ADR-0338: excalidraw head enum mapping (open↔crowfoot etc.)
     {const a2=excToShapes(scene)[3];a2.head='open';a2.start=1;a2.startHead='bar';
