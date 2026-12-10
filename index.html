@@ -7384,7 +7384,7 @@ function exportExc(){
   const _bu=_oURL(new Blob([_JS(excScene(_shV()))],{type:'application/json'}));   // ADR-0658: single-scene formats export the current page — _sh() would overlap every page at identical coords
   a.href=_bu;a.download=(_dn()||'board')+'.excalidraw';
   _clk(a);_rO(_bu);
-  _oT('exportedExc');
+  if(_pendImgN(_shV()))_wT('exportImgPending');else _oT('exportedExc');   // ADR-0795
 }
 
 // ---- ADR-0220: .drawio export ------------------------------------------------
@@ -7505,7 +7505,7 @@ function exportDrawio(shapes=_sh().filter(_sv)){   // ADR-0678
   const _bu=_oURL(new Blob([boardToDrawio(shapes)],{type:'application/xml'}));
   a.href=_bu;a.download=(_dn()||'board')+'.drawio';
   _clk(a);_rO(_bu);
-  _oT('dioExported');
+  if(_pendImgN(shapes))_wT('exportImgPending');else _oT('dioExported');   // ADR-0795
 }
 // ---- ADR-0042: SVG import --------------------------------------------------
 // DOMParser-walk → Board shapes. Unmapped elements (use/defs/filter/gradient/
