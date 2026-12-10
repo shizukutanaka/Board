@@ -815,6 +815,9 @@ const checks = [
   ['PNG copy warns instead of copied toast when images pending', html.includes("_pendImgN(shapes)?_wT('copyImgPending'):_oT('copied')")],
   ['SVG/board-JSON copy warns on success when images pending', (html.match(/cp\.then\(ok=>_wT\(ok\?'copyImgPending':'copyFailed'\)\)/g)||[]).length===2],
   ['i18n has copyImgPending ja+en', html.includes("copyImgPending:'⚠ コピーしましたが、受信途中の画像は貼り付け先で表示されません'") && html.includes("copyImgPending:'⚠ Copied, but images still being received will not display where pasted'")],
+  // ADR-0795: pending-image warning on .excalidraw / .drawio exports
+  ['.excalidraw export warns instead of ok toast when images pending', html.includes("if(_pendImgN(_shV()))_wT('exportImgPending');else _oT('exportedExc')")],
+  ['.drawio export warns instead of ok toast when images pending', html.includes("if(_pendImgN(shapes))_wT('exportImgPending');else _oT('dioExported')")],
   // v1.7.99: ADR-0041 DOM mirror a11y
   ['mirror region + list exist', html.includes('id="shapeMirror"') && html.includes('id="shapeMirrorList"')],
   ['mirror capped by MIRROR_MAX', html.includes('MIRROR_MAX') && html.includes('_min(_ln(_mv),MIRROR_MAX)')],
@@ -13007,6 +13010,29 @@ try {
      assert.ok(toasts[2][1]===_getT().copyImgPending&&toasts[3][1]===_getT().copyImgPending,'clipboard copies use the copyImgPending warning (ADR-0794)');
      console.log('  ✓ PNG/SVG embed + clipboard copies warn on pending images (ADR-0794, 5 asserts)');}
 
+    // ADR-0795: .excalidraw / .drawio exports cross the same boundary — a
+    // byte-less image emits no image element in excScene (ADR-0792) and a
+    // hollow rect cell (no shape=image / image=) in _dioCells — so both warn
+    // like exportBoard does (ADR-0793) instead of reporting plain success.
+    // Measured pre-fix: exportExc / exportDrawio toasted ok unconditionally.
+    {const pend={id:'pim',type:'image',x:0,y:0,w:10,h:10,img:'i3xabc',stroke:'#000',size:1,opacity:1};
+     const okImg={id:'oim',type:'image',x:60,y:0,w:10,h:10,dataUrl:'data:image/png;base64,iVBORw0KGgo=',stroke:'#000',size:1,opacity:1};
+     const box={id:'bx',type:'rect',x:0,y:20,w:40,h:40,stroke:'#000',fill:null,size:2,opacity:1};
+     const dio=boardToDrawio([pend,box]);
+     assert.ok(!dio.includes('shape=image')&&!dio.includes('image='),'drawio: byte-less image emits a hollow rect cell — the loss the warning names (ADR-0795)');
+     const prevS=state.shapes,toasts=[],_ot=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+     try{
+       state.shapes=[pend,box];_invalidateGrid();
+       exportExc();
+       exportDrawio([pend,box]);
+       state.shapes=[okImg,box];_invalidateGrid();
+       exportExc();
+       exportDrawio([okImg,box]);
+     }finally{state.shapes=prevS;_invalidateGrid();UI.toast=_ot}
+     assert.deepStrictEqual(toasts.map(x=>x[0]),['warn','warn','ok','ok'],'.excalidraw/.drawio exports warn while images are pending, plain ok once landed (ADR-0795)');
+     assert.ok(toasts[0][1]===_getT().exportImgPending&&toasts[1][1]===_getT().exportImgPending,'.excalidraw/.drawio exports use the exportImgPending warning (ADR-0795)');
+     console.log('  ✓ .excalidraw/.drawio exports warn on pending images (ADR-0795, 3 asserts)');}
+
     // ADR-0338: excalidraw head enum mapping (open↔crowfoot etc.)
     {const a2=excToShapes(scene)[3];a2.head='open';a2.start=1;a2.startHead='bar';
      const el2=excScene([a2]).elements.find(e=>e.type==='arrow');
@@ -15232,7 +15258,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 1998; // prev 1993 + 5 ADR-0794 embed/clipboard pending-image warning asserts
+  pass += 2001; // prev 1998 + 3 ADR-0795 exc/drawio pending-image warning asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
