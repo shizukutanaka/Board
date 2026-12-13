@@ -955,7 +955,7 @@ const I18N={
     pledgeLine:'広告なし・追跡なし。ボードはこの端末の中だけにあり、どこへも送られません。',
     sampleTitle:'Board へようこそ',sampleSticky:'付箋にアイデアをメモ',sampleIdea:'考えをスケッチ',sampleGoal:'ゴールに整える',sampleArrow:'つなぐ',sampleHint:'サンプルボードです。ドラッグで移動、ペンで描画、? でショートカット。全部消せば白紙から始められます',
     saved:'保存済み',savedNow:'たった今',savedAgo:'秒前',
-    exported:'PNGを書き出しました',exportedSVG:'SVGを書き出しました',exportedBoard:'.boardファイルを保存しました',exportedExc:'.excalidrawファイルを保存しました',exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません',copyImgPending:'⚠ コピーしましたが、受信途中の画像は貼り付け先で表示されません',loadedBoard:'ボードを読み込みました',
+    exported:'PNGを書き出しました',exportedSVG:'SVGを書き出しました',exportedBoard:'.boardファイルを保存しました',exportedExc:'.excalidrawファイルを保存しました',exportImgPending:'⚠ 保存しましたが、受信途中の画像は開いても表示されません',copyImgPending:'⚠ コピーしましたが、受信途中の画像は貼り付け先で表示されません',loadedBoard:'ボードを読み込みました',importDropped:'⚠ 一部の図形は壊れていたため取り込めませんでした',
     imagePasted:'画像を貼り付けました',empty:'キャンバスが空',
     noSelection:'選択なし',alreadySnapped:'既にグリッド上です',nothingLocked:'ロックされた図形はありません',styleCopied:'スタイルコピー',stylePasted:'スタイル適用',
     selectTwo:'2つ以上選択してください',framed:'フレームで包みました',grouped:'グループ化',noGroup:'グループなし',
@@ -1042,7 +1042,7 @@ const I18N={
     pledgeLine:'No ads. No tracking. Your board lives only on this device — it is sent nowhere.',
     sampleTitle:'Welcome to Board',sampleSticky:'Sticky notes capture quick ideas',sampleIdea:'Sketch a thought',sampleGoal:'Shape the goal',sampleArrow:'connect',sampleHint:'Sample board: drag to move, draw with the pen, press ? for shortcuts. Delete all of this to start blank.',
     saved:'saved',savedNow:'just now',savedAgo:'s ago',
-    exported:'PNG exported',exportedSVG:'SVG exported',exportedBoard:'Board file saved',exportedExc:'Excalidraw file saved',exportImgPending:'⚠ Saved, but images still being received will not display when opened',copyImgPending:'⚠ Copied, but images still being received will not display where pasted',loadedBoard:'Board loaded',
+    exported:'PNG exported',exportedSVG:'SVG exported',exportedBoard:'Board file saved',exportedExc:'Excalidraw file saved',exportImgPending:'⚠ Saved, but images still being received will not display when opened',copyImgPending:'⚠ Copied, but images still being received will not display where pasted',loadedBoard:'Board loaded',importDropped:'⚠ Some shapes were invalid and were not imported',
     imagePasted:'Image pasted',empty:'Canvas is empty',
     noSelection:'No selection',alreadySnapped:'Already on grid',nothingLocked:'No locked shapes',styleCopied:'Style copied',stylePasted:'Style applied',
     selectTwo:'Select 2 or more',framed:'Wrapped in frame',grouped:'Grouped',noGroup:'No group',
@@ -7849,6 +7849,7 @@ function importBoardText(txt,wp){
   if(!data||!_iA(data.shapes))return false;
   if(_ln(data.shapes)>SHARE_MAX_SHAPES)return false;
   const shapes=data.shapes.filter(validShape);
+  const dropped=_ln(data.shapes)-_ln(shapes);
   if(!_ln(shapes))return false;
   wp=wp||_midV()
   const bb=_bA(shapes);
@@ -7856,7 +7857,7 @@ function importBoardText(txt,wp){
   const origSel=_selIds();
   const added=_placeCopies(shapes,dx,dy);
   _keepSel(origSel);
-  _o(t('imported')+' '+_ln(added));
+  if(dropped)_wT('importDropped');else _o(t('imported')+' '+_ln(added));
   return true;
 }
 // ADR-0115 (outbound half): whole board (or selection via exportSelection)
@@ -7886,6 +7887,7 @@ function importBoard(file){
       if(d&&d.type==='excalidraw'){importExcText(r.result);return}
       if(_iA(d.shapes)&&_ln(d.shapes)>SHARE_MAX_SHAPES){_eT(_IB);return}
       const shapes=(d.shapes||[]).filter(validShape);
+      const dropped=_ln(d.shapes||[])-_ln(shapes);
       if(!_ln(shapes)){_wT(_EM);return}
       // Atomic whole-board swap (mirrors importFro
       // one Ctrl+Z fully restores the previous boa
@@ -7907,7 +7909,7 @@ function importBoard(file){
       }
       _sz();_iv();
       _repC(before,beforeWc,origSel,_bpg,_bcp);
-      _o(t('loadedBoard')+' ('+_ln(shapes)+')');
+      if(dropped)_wT('importDropped');else _o(t('loadedBoard')+' ('+_ln(shapes)+')');
     }catch{_eT(_IB)}
   };
   // read failure (I/O, revoked permission) pre
@@ -8934,6 +8936,7 @@ const Share={
       if(!_iA(data.shapes)||_ln(data.shapes)>SHARE_MAX_SHAPES){_eT(_IB);clearHash();return false}
       // validate each shape — reject anything without id/type/z
       const valid=data.shapes.filter(validShape);
+      const dropped=_ln(data.shapes)-_ln(valid);
       if(!_ln(valid)){_eT(_IB);clearHash();return false}
       if(_nS()&&!confirm(t('importConfirm')))return false;
       // Reversible whole-board swap: a mistaken im
@@ -8959,7 +8962,7 @@ const Share={
       _g('docName').value=_dn();_syncDocTitle();
       // clean URL
       history.replaceState(null,'',location.pathname);
-      _oT('imported');
+      if(dropped)_wT('importDropped');else _oT('imported');
       _ps();
       return true;
     }catch{_eT(_IB);clearHash();return false}   // ADR-0038: corrupt link — don't pin it in the URL either

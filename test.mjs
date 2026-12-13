@@ -818,6 +818,11 @@ const checks = [
   // ADR-0795: pending-image warning on .excalidraw / .drawio exports
   ['.excalidraw export warns instead of ok toast when images pending', html.includes("if(_pendImgN(_shV()))_wT('exportImgPending');else _oT('exportedExc')")],
   ['.drawio export warns instead of ok toast when images pending', html.includes("if(_pendImgN(shapes))_wT('exportImgPending');else _oT('dioExported')")],
+  // ADR-0796: .board intake warns when invalid shapes are dropped
+  ['importBoardText counts dropped invalid shapes and warns', html.includes("const shapes=data.shapes.filter(validShape);\n  const dropped=_ln(data.shapes)-_ln(shapes);") && html.includes("if(dropped)_wT('importDropped');else _o(t('imported')+' '+_ln(added));")],
+  ['importBoard counts dropped invalid shapes and warns', html.includes("const shapes=(d.shapes||[]).filter(validShape);\n      const dropped=_ln(d.shapes||[])-_ln(shapes);") && html.includes("if(dropped)_wT('importDropped');else _o(t('loadedBoard')+' ('+_ln(shapes)+')');")],
+  ['share-link import counts dropped invalid shapes and warns', html.includes("const valid=data.shapes.filter(validShape);\n      const dropped=_ln(data.shapes)-_ln(valid);") && html.includes("if(dropped)_wT('importDropped');else _oT('imported');")],
+  ['i18n has importDropped ja+en', html.includes("importDropped:'⚠ 一部の図形は壊れていたため取り込めませんでした'") && html.includes("importDropped:'⚠ Some shapes were invalid and were not imported'")],
   // v1.7.99: ADR-0041 DOM mirror a11y
   ['mirror region + list exist', html.includes('id="shapeMirror"') && html.includes('id="shapeMirrorList"')],
   ['mirror capped by MIRROR_MAX', html.includes('MIRROR_MAX') && html.includes('_min(_ln(_mv),MIRROR_MAX)')],
@@ -13363,6 +13368,55 @@ try {
         state.pages=priorPages;state.curPg=priorCur;
       }
     }
+    // ADR-0796: .board intake keeps the valid shapes but must not report plain
+    // success when invalid members were dropped. Covers all three intake paths:
+    // paste/text, file open, and share-link import.
+    {
+      const good1={type:'rect',x:0,y:0,w:20,h:20,id:'ibd1',stroke:'#000',fill:null,size:2,opacity:1,z:0};
+      const good2={type:'ellipse',x:40,y:0,w:20,h:20,id:'ibd2',stroke:'#000',fill:null,size:2,opacity:1,z:1};
+      const noId={type:'rect',x:80,y:0,w:20,h:20,stroke:'#000',fill:null,size:2,opacity:1,z:2};
+      const badType={type:'triangle',x:120,y:0,w:20,h:20,id:'ibd3',stroke:'#000',fill:null,size:2,opacity:1,z:3};
+      const mixed=JSON.stringify({v:'probe',shapes:[good1,noId,good2,badType]});
+      const validOnly=JSON.stringify({v:'probe',shapes:[good1,good2]});
+      const toasts=[];const _ot=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+      const priorPages=state.pages?JSON.parse(JSON.stringify(state.pages)):null,priorCur=state.curPg;
+      const priorVp=JSON.parse(JSON.stringify(state.viewport)),priorDoc=state.docName;
+      const _hadFR=Object.prototype.hasOwnProperty.call(globalThis,'FileReader');
+      const _prevFR=globalThis.FileReader;
+      try{
+        reset();
+        assert.strictEqual(importBoardText(mixed,{x:0,y:0}),true,'mixed-validity .board paste is accepted');
+        assert.strictEqual(state.shapes.length,2,'.board paste imports the two valid shapes');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'.board paste warns instead of reporting plain success when shapes drop');
+        assert.strictEqual(toasts[0][1],_getT().importDropped,'.board paste uses the importDropped warning');
+        reset();toasts.length=0;
+        assert.strictEqual(importBoardText(validOnly,{x:0,y:0}),true,'all-valid .board paste is accepted');
+        assert.strictEqual(state.shapes.length,2,'all-valid .board paste imports both shapes');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['ok'],'all-valid .board paste keeps the plain ok toast');
+        assert.strictEqual(toasts[0][1],_getT().imported+' 2','all-valid .board paste keeps the imported-count message');
+
+        reset();toasts.length=0;
+        globalThis.FileReader=class{readAsText(){this.result=mixed;this.onload&&this.onload()}};
+        importBoard({name:'mixed.board'});
+        assert.strictEqual(state.shapes.length,2,'.board file import keeps the two valid shapes');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'.board file import warns instead of reporting plain success when shapes drop');
+        assert.strictEqual(toasts[0][1],_getT().importDropped,'.board file import uses the importDropped warning');
+
+        reset();toasts.length=0;
+        fakeWin.location.hash='#b='+encodeURIComponent('j:'+btoa(mixed));
+        assert.strictEqual(await api.Share.importFromHash(),true,'mixed-validity share link is accepted');
+        assert.strictEqual(state.shapes.length,2,'share-link import keeps the two valid shapes');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'share-link import warns instead of reporting plain success when shapes drop');
+        assert.strictEqual(toasts[0][1],_getT().importDropped,'share-link import uses the importDropped warning');
+      }finally{
+        UI.toast=_ot;
+        if(_hadFR)globalThis.FileReader=_prevFR;else delete globalThis.FileReader;
+        fakeWin.location.hash='';
+        state.pages=priorPages;state.curPg=priorCur;state.viewport=priorVp;state.docName=priorDoc;
+        reset();
+      }
+      console.log('  ✓ .board intake warns when invalid shapes are dropped (ADR-0796, 15 asserts)');
+    }
     // doPasteAt: pastes clipboard centred at the given world point
     {
       reset();
@@ -15258,7 +15312,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2001; // prev 1998 + 3 ADR-0795 exc/drawio pending-image warning asserts
+  pass += 2016; // prev 1998 + 3 ADR-0795 exc/drawio pending-image warning asserts + 15 ADR-0796 import dropped-shapes warning asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
