@@ -869,7 +869,7 @@ const _dt=()=>state.dirty;
 const _md=v=>{state.dirty=v};   // ADR-0415: dirty-flag writes
 const _ed=()=>state.editing;                                    // ADR-0365
 const _iv=invalidate,_ivO=invalidateOverlay;                    // ADR-0366
-const _ivp=()=>{_iv();_ps()},_tst=(m,k)=>UI.toast(m,k),_w=m=>_tst(m,'warn'),_o=m=>_tst(m,'ok'),_e=m=>_tst(m,'err'),_oT=k=>_o(t(k)),_wT=k=>_w(t(k)),_eT=k=>_e(t(k)),_iG=_invalidateGrid,_aS=_announceSel,_iD=invalidateDamage,_sz=sortZ;   // ADR-0366
+const _ivp=()=>{_iv();_ps()},_tst=(m,k)=>UI.toast(m,k),_w=m=>_tst(m,'warn'),_o=m=>_tst(m,'ok'),_e=m=>_tst(m,'err'),_oT=k=>_o(t(k)),_wT=k=>_w(t(k)),_eT=k=>_e(t(k)),_dT=(n,k)=>n?_wT('importDropped'):_oT(k),_iG=_invalidateGrid,_aS=_announceSel,_iD=invalidateDamage,_sz=sortZ;   // ADR-0366
 const _ps=()=>Persist.schedule(),_ms=()=>Minimap.schedule(),_ru=()=>UI.refreshUndo();   // ADR-0370
 const _JS=JSON.stringify,_JP=JSON.parse;                               // ADR-0350
 const _hp=Math.hypot,_PI=Math.PI,_fl=Math.floor,_at2=Math.atan2,_ceil=Math.ceil,_sgn=Math.sign,_sqr=Math.sqrt;   // ADR-0355
@@ -1379,6 +1379,7 @@ function validShape(s){
   if(_pn(s))return _ptsOK(s.pts)&&_ln(s.pts)>0;
   return true;
 }
+function _validDrop(a){const o=a.filter(validShape);o._d=_ln(a)-_ln(o);return o}
 // Validate a REMOTE op's payload before _apply. See docs/architecture.md.
 const _CC_KEYS=_sT(['a','aF','b','bF','x1','y1','x2','y2']);   // ADR-0377
 const _ccOk=q=>q&&_iO(q)&&!_iA(q)&&_ok(q).every(k=>_CC_KEYS.has(k))&&validPatch(q);
@@ -7293,7 +7294,7 @@ function drawioToShapes(txt,xmeta){
     {const _pid=_ga(c,'parent');if(_pid&&_grpIds.has(_pid))s.groupId=_pid}   // ADR-0336
     _pu(shapes,s);
   }
-  return shapes.filter(validShape);
+  return _validDrop(shapes);
 }
 // ADR-0250: real .drawio files are deflate-raw + base64 inside <diagram>.
 // Native DecompressionStream inflates them with no dependency; older engines
@@ -7311,7 +7312,7 @@ async function _dioInflate(b64){
     return _dU(txt);
   }catch(_){return null}
 }
-function importDrawioText(txt,wp){
+function importDrawioText(txt,wp,pd=0){
   // ADR-0324: every <diagram> page carries its
   // inflate ALL of them and re-wrap into one u
   // multi-page path (ADR-0311) flattens every page, not just page 1.
@@ -7319,9 +7320,8 @@ function importDrawioText(txt,wp){
   if(_ln(_dms)&&!txt.includes('<mxGraphModel')){
     if(typeof DecompressionStream===_un){_wT('dioCompressed');return false}
     Promise.all(_dms.map(m=>_dioInflate(m[1]))).then(xs=>{
-      const ok=xs.filter(Boolean);
-      if(!_ln(ok)){_wT('dioCompressed');return}
-      importDrawioText('<mxfile>'+ok.map(x=>`<diagram>${x}</diagram>`).join('')+'</mxfile>',wp)});
+      const ok=xs.filter(Boolean);if(!_ln(ok)){_wT('dioCompressed');return}
+      importDrawioText('<mxfile>'+ok.map(x=>`<diagram>${x}</diagram>`).join('')+'</mxfile>',wp,pd+_ln(xs)-_ln(ok))});
     return true;
   }
   // ADR-0650: ≥2 non-empty <diagram> pages import as real Board pages —
@@ -7329,46 +7329,32 @@ function importDrawioText(txt,wp){
   // addMany broadcast keeps pre-0650 peers converged (idempotent byId guard).
   const _dgs=[..._St(txt||'').matchAll(/<diagram\b[^>]*>[\s\S]*?<\/diagram>/g)];
   if(_ln(_dgs)>1){
-    const per=[];let pgVp=null,pgNm=null;
-    const xmeta={ids:_mP(),edges:_mP()};
+    const per=[];let pgVp=null,pgNm=null,pgDrop=0,xmeta={ids:_mP(),edges:_mP()};
     for(const dm of _dgs.slice(0,64)){
       let sh=null;try{sh=drawioToShapes('<mxfile>'+dm[0]+'</mxfile>',xmeta)}catch(_){sh=null}
-      if(pgVp==null&&_dioVp)pgVp=_dioVp;
-      if(pgNm==null)pgNm=_dioNm;
-      _pu(per,sh&&_ln(sh)?{sh,nm:_dioNm}:null);
-    }
+      sh?pgDrop+=sh._d||0:pd++;
+      if(pgVp==null&&_dioVp)pgVp=_dioVp;if(pgNm==null)pgNm=_dioNm;
+      _pu(per,sh&&_ln(sh)?{sh,nm:_dioNm}:null)}
     if(_ln(per.filter(Boolean))>=2){
-      const xsh=_mP();for(const p of per)if(p)for(const s of p.sh)xsh.set(s.id,s);
-      for(const [eid,r] of xmeta.edges){const s=xsh.get(eid);if(!s)continue;
-        if(r.a&&!s.a&&xmeta.ids.has(r.a)){s.a=xmeta.ids.get(r.a);s.aF=r.aF||null}
-        if(r.b&&!s.b&&xmeta.ids.has(r.b)){s.b=xmeta.ids.get(r.b);s.bF=r.bF||null}}
+      const xsh=_mP();for(const p of per)if(p)for(const s of p.sh)xsh.set(s.id,s);for(const [eid,r] of xmeta.edges){const s=xsh.get(eid);if(!s)continue;
+        if(r.a&&!s.a&&xmeta.ids.has(r.a)){s.a=xmeta.ids.get(r.a);s.aF=r.aF||null}if(r.b&&!s.b&&xmeta.ids.has(r.b)){s.b=xmeta.ids.get(r.b);s.bF=r.bF||null}}
       let selId=null,selSh=null;
-      for(const p of per){
-        if(!p)continue;
-        _ctrAt(p.sh,wp);
-        const id=uid();for(const s of p.sh)s.pg=id;
+      for(const p of per){if(!p)continue;
+        _ctrAt(p.sh,wp);const id=uid();for(const s of p.sh)s.pg=id;
         _cmt({op:'pageAdd',id,name:_s80(p.nm||t('pgPage')),shapes:p.sh});   // ADR-0772
-        Net.broadcast({op:'addMany',shapes:p.sh,clock:{peer:_pi(),seq:++state.seq,ts:nowTs()}});
-        if(!selId){selId=id;selSh=p.sh}
+        Net.broadcast({op:'addMany',shapes:p.sh,clock:{peer:_pi(),seq:++state.seq,ts:nowTs()}});if(!selId){selId=id;selSh=p.sh}
       }
-      if(selId){switchPage(selId);_scl();for(const s of selSh)_sad(s.id)}
-      if(pgVp){_vp().x=pgVp.x;_vp().y=pgVp.y;_vp().zoom=pgVp.z;if(pgVp.g!=null)state.showGrid=pgVp.g}
-      if(pgNm){_setDocName(_s80(pgNm));_bName()}
-      _iv();_oT('dioImported');
-      return true;
+      if(selId){switchPage(selId);_scl();for(const s of selSh)_sad(s.id)}if(pgVp){_vp().x=pgVp.x;_vp().y=pgVp.y;_vp().zoom=pgVp.z;if(pgVp.g!=null)state.showGrid=pgVp.g}if(pgNm){_setDocName(_s80(pgNm));_bName()}
+      _iv();_dT(pgDrop+pd,'dioImported');return true;
     }
   }
-  let shapes=null;
-  try{shapes=drawioToShapes(txt)}catch(_){shapes=null}
+  let shapes=null;try{shapes=drawioToShapes(txt)}catch(_){shapes=null}
   if(!shapes||!_ln(shapes)){_wT(_IB);return false}
-  const _vpNull=wp==null;
-  _ctrAt(shapes,wp)
-  _cOp({op:'addMany',shapes});
+  const _vpNull=wp==null;_ctrAt(shapes,wp);_cOp({op:'addMany',shapes});
   _scl();for(const s of shapes)_sad(s.id);   // ADR-0568: _sad drops hidden imports
   if(_vpNull&&_dioVp){_vp().x=_dioVp.x;_vp().y=_dioVp.y;_vp().zoom=_dioVp.z;if(_dioVp.g!=null)state.showGrid=_dioVp.g}   // ADR-0359/0409: viewport+grid restore
   if(_dioNm){_setDocName(_s80(_dioNm));_bName()}   // ADR-0405
-  _iv();_oT('dioImported');
-  return true;
+  _iv();_dT(shapes._d+pd,'dioImported');return true;
 }
 const _bigFile=f=>f.size>33554432;   // ADR-0398
 function importDrawioFile(file,wp){
@@ -7667,21 +7653,17 @@ function svgToShapes(txt){
     for(const c of el.children)visit(c,m2);
   };
   visit(root,base);
-  return shapes.filter(validShape);
+  return _validDrop(shapes);
 }
 function importSvgText(txt,wp){
-  let shapes=null;
-  try{shapes=svgToShapes(txt)}catch(_){shapes=null}
+  let shapes=null;try{shapes=svgToShapes(txt)}catch(_){shapes=null}
   if(!shapes||!_ln(shapes)){_wT(_IB);return false}
   wp=wp||_midV()
   // centre the imported group at wp (drop point / viewport centre)
-  const bb=_bA(shapes);
-  if(bb){const dx=wp.x-(bb.x+bb.w/2),dy=wp.y-(bb.y+bb.h/2);
+  const bb=_bA(shapes);if(bb){const dx=wp.x-(bb.x+bb.w/2),dy=wp.y-(bb.y+bb.h/2);
     for(const s of shapes)_sT2(s,dx,dy)}
-  _cOp({op:'addMany',shapes});
-  _scl();for(const s of shapes)_sad(s.id);   // ADR-0568: _sad drops hidden imports
-  _iv();_oT('svgImported');
-  return true;
+  _cOp({op:'addMany',shapes});_scl();for(const s of shapes)_sad(s.id);   // ADR-0568: _sad drops hidden imports
+  _iv();_dT(shapes._d,'svgImported');return true;
 }
 function importSvgFile(file,wp){
   if(_bigFile(file)){_wT(_IB);return}
@@ -7823,22 +7805,18 @@ function excToShapes(txt){
     if(a&&sb&&_fin(sb.focus))s.aF={fx:_c01((sb.focus+1)/2),fy:0.5};   // ADR-0296
     if(b&&eb&&_fin(eb.focus))s.bF={fx:_c01((eb.focus+1)/2),fy:0.5};   // ADR-0296
   }
-  return shapes.filter(validShape);
+  return _validDrop(shapes);
 }
 function importExcText(txt,wp){
-  let shapes=null;
-  try{shapes=excToShapes(txt)}catch(_){shapes=null}
+  let shapes=null;try{shapes=excToShapes(txt)}catch(_){shapes=null}
   if(!shapes||!_ln(shapes)){_wT(_IB);return false}
   const _vpNull=wp==null;   // ADR-0409: adopt the file's viewport only on a point-less open
-  _ctrAt(shapes,wp)
-  _cOp({op:'addMany',shapes});
-  _scl();for(const s of shapes)_sad(s.id);   // ADR-0568: _sad drops hidden imports
+  _ctrAt(shapes,wp);_cOp({op:'addMany',shapes});_scl();for(const s of shapes)_sad(s.id);   // ADR-0568: _sad drops hidden imports
   if(_vpNull){try{const ap=_JP(txt).appState;   // ADR-0409: scrollX/Y/zoom → viewport
     if(ap&&_fin(+ap.scrollX)&&_fin(+ap.scrollY)){_vp().x=-+ap.scrollX;_vp().y=-+ap.scrollY;
       if(ap.zoom&&_fin(+ap.zoom.value))_vp().zoom=clampZoom(+ap.zoom.value);
       if('gridSize' in ap)state.showGrid=ap.gridSize!=null}}catch(_){}}   // ADR-0409
-  _iv();_oT('excImported');
-  return true;
+  _iv();_dT(shapes._d,'excImported');return true;
 }
 // ADR-0115: paste .board JSON → shapes added at the view centre (inbound half
 // of copyBoardJSON). _placeCopies remaps ids/groupIds/bindings so the same
@@ -9155,35 +9133,24 @@ const Persist={
   async restoreBackup(){
     if(!this.db)return false;
     try{
-      const tx=_trx(this.db,DB_STORE,_RO);
-      const rq=_oS(tx,DB_STORE).get(DOC_KEY+':prev');
-      const d=await reqDone(rq);
+      const tx=_trx(this.db,DB_STORE,_RO),rq=_oS(tx,DB_STORE).get(DOC_KEY+':prev'),d=await reqDone(rq);
       let shapes=d&&_iA(d.shapes)?d.shapes:[];
       if(shapes.some(s=>s.img)){
-        const tx2=_trx(this.db,[DB_IMG_STORE],_RO);
-        const kv=await reqDone(tx2.objectStore(DB_IMG_STORE).getAll());
-        const ks=await reqDone(tx2.objectStore(DB_IMG_STORE).getAllKeys());
+        const tx2=_trx(this.db,[DB_IMG_STORE],_RO),kv=await reqDone(tx2.objectStore(DB_IMG_STORE).getAll()),ks=await reqDone(tx2.objectStore(DB_IMG_STORE).getAllKeys());
         shapes=_imgAttach(shapes,new Map(ks.map((k,i)=>[k,kv[i]])));
       }
-      shapes=shapes.filter(validShape);
+      const dropped=_ln(shapes)-(shapes=shapes.filter(validShape)).length;
       if(!_ln(shapes)){await this.discardBackup();return false}
       // Reversible whole-board swap, same pattern
-      const before=clone(_sh());
-      const beforeWc=clone(_wc());
-      const origSel=_selIds();
+      const before=clone(_sh()),beforeWc=clone(_wc()),origSel=_selIds();
       const _bpg=clone(state.pages),_bcp=state.curPg;   // ADR-0646
       _rs(shapes.map(clone));   // ADR-0009
-      _pgAdopt(d.pages,d.curPg);   // ADR-0646
-      _scl();state.wclock={};
+      _pgAdopt(d.pages,d.curPg);_scl();state.wclock={};   // ADR-0646
       _docN(d);_bName();
-      if(d.viewport&&_fin(+d.viewport.x)&&_fin(+d.viewport.y)&&_fin(+d.viewport.zoom)&&d.viewport.zoom>0){
-        _vp().x=+d.viewport.x;_vp().y=+d.viewport.y;_vp().zoom=clampZoom(+d.viewport.zoom);
-      }
-      _sz();_iv();
-      _repC(before,beforeWc,origSel,_bpg,_bcp);
+      if(d.viewport&&_fin(+d.viewport.x)&&_fin(+d.viewport.y)&&_fin(+d.viewport.zoom)&&d.viewport.zoom>0){_vp().x=+d.viewport.x;_vp().y=+d.viewport.y;_vp().zoom=clampZoom(+d.viewport.zoom)}
+      _sz();_iv();_repC(before,beforeWc,origSel,_bpg,_bcp);
       if(await this.save())await this.discardBackup();
-      _oT('backupRestored');
-      return true;
+      _dT(dropped,'backupRestored');return true;
     }catch(_){_eT('backupRestoreFailed');return false}
   }};
 function txDone(tx){return new Promise((r,j)=>{tx.oncomplete=()=>r();tx.onerror=()=>j(tx.error);tx.onabort=()=>j(tx.error)})}
