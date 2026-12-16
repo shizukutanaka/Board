@@ -9060,9 +9060,7 @@ const Persist={
   },
   async load(){
     if(!this.db)return;
-    const tx=_trx(this.db,[DB_STORE,DB_IMG_STORE],_RO);
-    const rq=_oS(tx,DB_STORE).get(DOC_KEY);
-    const d=await reqDone(rq);
+    const tx=_trx(this.db,[DB_STORE,DB_IMG_STORE],_RO),rq=_oS(tx,DB_STORE).get(DOC_KEY),d=await reqDone(rq);
     this._noDoc=!(d&&_iA(d.shapes));   // ADR-0785: true only when a completed read finds no saved doc record at all (first run)
     if(d&&_iA(d.shapes)){
       // ADR-0031: v2 records store image bytes in
@@ -9075,22 +9073,21 @@ const Persist={
       }
       // Validate like the other intake paths (impo
       // adopt malformed shapes from IDB (corruptio
-      const dwc=d.wc&&_iO(d.wc)?d.wc:null;
-      _rs(shapes.filter(s=>validShape(s)&&!(dwc&&_tombWins(dwc[s.id]))));   // ADR-0009/0790
+      const dwc=d.wc&&_iO(d.wc)?d.wc:null,v=shapes.filter(validShape),n=_ln(shapes)-_ln(v);_rs(v.filter(s=>!(dwc&&_tombWins(dwc[s.id]))));   // ADR-0009/0790
       _pgAdopt(d.pages,d.curPg);   // ADR-0646
-      if(d.viewport&&_fin(+d.viewport.x)&&_fin(+d.viewport.y)&&_fin(+d.viewport.zoom)&&d.viewport.zoom>0){
+      const dv=d.viewport;if(dv&&_fin(+dv.x)&&_fin(+dv.y)&&_fin(+dv.zoom)&&dv.zoom>0){
         // Clamp zoom to the invariant [MIN_ZOOM,MAX_
         // (wheel/fit) maintains — a corrupt/forward-
         // out-of-range zoom would otherwise load an
         // canvas with no recovery. Assign explicitly
-        _vp().x=+d.viewport.x; _vp().y=+d.viewport.y;
-        _vp().zoom=clampZoom(+d.viewport.zoom);
+        _vp().x=+dv.x;_vp().y=+dv.y;_vp().zoom=clampZoom(+dv.zoom);
       }
       _docN(d);
       if(d.wc&&_iO(d.wc))for(const k in d.wc){const m=d.wc[k];if(_iO(m))for(const p in m)if(validClock(m[p]))(state.wclock[k]=state.wclock[k]||{})[p]=m[p]}   // ADR-0460
       if(validClock(d.rep))state._lastRep=d.rep;if(_iN(d.nts)&&_fin(d.nts))_nameTs=d.nts;if(_idOK(d.ntp))_namePeer=d.ntp;   // ADR-0695/0699/0701/0780
       state.lastSaveAt=d.savedAt||0;
       _sz();
+      if(n)try{_wT('importDropped')}catch(_){}
     }
   },
   // ADR-0004 (self-overwrite): doClearAll/impo
