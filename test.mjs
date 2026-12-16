@@ -823,6 +823,11 @@ const checks = [
   ['importBoard counts dropped invalid shapes and warns', html.includes("const shapes=(d.shapes||[]).filter(validShape);\n      const dropped=_ln(d.shapes||[])-_ln(shapes);") && html.includes("if(dropped)_wT('importDropped');else _o(t('loadedBoard')+' ('+_ln(shapes)+')');")],
   ['share-link import counts dropped invalid shapes and warns', html.includes("const valid=data.shapes.filter(validShape);\n      const dropped=_ln(data.shapes)-_ln(valid);") && html.includes("if(dropped)_wT('importDropped');else _oT('imported');")],
   ['i18n has importDropped ja+en', html.includes("importDropped:'⚠ 一部の図形は壊れていたため取り込めませんでした'") && html.includes("importDropped:'⚠ Some shapes were invalid and were not imported'")],
+  // ADR-0797: backup restore + foreign-format conversion surface validity loss
+  ['conversion helpers retain dropped-shape counts', (html.match(/return _validDrop\(shapes\)/g)||[]).length===3 && html.includes('o._d=_ln(a)-_ln(o)')],
+  ['svg/excalidraw/drawio imports warn on conversion validity drops', html.includes("_dT(shapes._d,'svgImported')") && html.includes("_dT(shapes._d,'excImported')") && html.includes("_dT(shapes._d+pd,'dioImported')")],
+  ['restoreBackup counts dropped invalid entries and warns', html.includes('const dropped=_ln(shapes)-(shapes=shapes.filter(validShape)).length;') && html.includes("_dT(dropped,'backupRestored')")],
+  ['multi-page/compressed drawio aggregates conversion and page loss', html.includes('sh?pgDrop+=sh._d||0:pd++') && html.includes("_dT(pgDrop+pd,'dioImported')") && html.includes('wp,pd+_ln(xs)-_ln(ok))')],
   // v1.7.99: ADR-0041 DOM mirror a11y
   ['mirror region + list exist', html.includes('id="shapeMirror"') && html.includes('id="shapeMirrorList"')],
   ['mirror capped by MIRROR_MAX', html.includes('MIRROR_MAX') && html.includes('_min(_ln(_mv),MIRROR_MAX)')],
@@ -1781,7 +1786,7 @@ try {
           _getPasteCount, _resetPasteClipboard,
           endRectLike, endLineLike, endSelect, drawPen, drawPenMaybeCached, _penCached, _penCache, _setCtx,
           _imgHash, _imgNextKey, _imgSlim, _imgAttach, DOC_KEY, _rdp, getImg, _psc, _pcC, _ptsOK, _undoWire, 
-          _mirrorSync, _mirrorGo, MIRROR_MAX, SHARE_MAX_SHAPES, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate,
+          _mirrorSync, _mirrorGo, MIRROR_MAX, SHARE_MAX_SHAPES, _svgPathPts, _svgMOf, _svgBoxLabel, _svgMMul, _svgMPt, svgToShapes, importSvgText, _crc32, _pngEmbed, _pngScene, _svgScene, sceneJSON, excToShapes, importExcText, excScene, exportExc, boardToDrawio, exportDrawio, drawioToShapes, _dioInflate,
           _penFillRange, _penQuad, _penDisc, _penTaperI, _penTaperE, PEN_TAPER,
           switchPage, _pgAdd, _pgDel, _pgRename, _pgDup, _pgOk, _pgAdopt, _pgBar, _pgById, _pgOn, _vPages, _pgIdx } = api;
 
@@ -12214,6 +12219,33 @@ try {
         'v1.7.52a: a failed durable write must not consume the backup slot');
     }finally{Persist.db=origDb;}
     console.log('  ✓ Persist.saveBackup/checkBackup/restoreBackup: round-trip, undoable, single-slot consumption (v1.7.52a, ADR-0004)');
+
+    // ADR-0797 negative-first: a backup containing a mixture of valid and
+    // corrupt entries must restore the valid entries but warn rather than
+    // report an unqualified restore success.
+    {
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+      const origDb2=Persist.db;
+      const fakeDb2=makeFakeIdb();
+      Persist.db=fakeDb2;
+      const toasts=[];const _otRb=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+      try{
+        const good=Shape.make('rect',{x:5,y:5,w:20,h:20});
+        const bad={type:'triangle',x:0,y:0,w:10,h:10,id:'bad-backup',stroke:'#000',fill:null,size:2,opacity:1,z:99};
+        await Persist.saveBackup([good,bad],{x:0,y:0,zoom:1},'Corrupt Backup');
+        assert.strictEqual(await Persist.restoreBackup(),true,'mixed-validity backup restore is accepted');
+        assert.deepStrictEqual(state.shapes.map(s=>s.id),[good.id],'backup restore keeps only the valid shape');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'backup restore warns instead of reporting plain success when entries drop');
+        assert.strictEqual(toasts[0][1],_getT().importDropped,'backup restore uses the importDropped warning');
+
+        await Persist.saveBackup([good],{x:0,y:0,zoom:1},'Clean Backup');
+        toasts.length=0;
+        assert.strictEqual(await Persist.restoreBackup(),true,'all-valid backup restore is accepted');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['ok'],'all-valid backup restore keeps the plain ok toast');
+        assert.strictEqual(toasts[0][1],_getT().backupRestored,'all-valid backup restore keeps the backupRestored message');
+      }finally{UI.toast=_otRb;Persist.db=origDb2}
+      console.log('  ✓ restoreBackup warns when corrupt backup entries are dropped (ADR-0797, 7 asserts)');
+    }
   }
 
   // v1.7.52b (ADR-0004): saveBackup must no-op on an empty shape list — nothing was at risk
@@ -13158,6 +13190,27 @@ try {
      const badOnly=overflowExc.replace(',{"id":"ok","type":"rectangle","x":0,"y":100,"width":40,"height":30,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0}','');
      assert.strictEqual(importExcText(badOnly,{x:0,y:0}),false,'an all-invalid excalidraw file is rejected');
      assert.strictEqual(state.shapes.length,0,'an all-invalid excalidraw file imports no elements');}
+
+    // ADR-0797 negative-first: the same conversion boundary must surface
+    // partial validity loss. Unsupported element types remain a documented
+    // conversion skip; corrupt instances of supported types must not.
+    {const toasts=[];const _otExc=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+     const overflowExc='{"type":"excalidraw","version":2,"elements":['+
+       '{"id":"bad","type":"rectangle","x":0,"y":0,"width":1e999,"height":50,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0},'+
+       '{"id":"ok","type":"rectangle","x":0,"y":100,"width":40,"height":30,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0}]}';
+     try{
+       state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.selection=new Set();
+       assert.strictEqual(importExcText(overflowExc,{x:0,y:0}),true,'mixed-validity excalidraw still imports');
+       assert.strictEqual(state.shapes.length,1,'mixed-validity excalidraw keeps the valid shape only');
+       assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'mixed-validity excalidraw warns instead of reporting plain success');
+       assert.strictEqual(toasts[0][1],_getT().importDropped,'mixed-validity excalidraw uses the importDropped warning');
+       state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.selection=new Set();toasts.length=0;
+       const validExc='{"type":"excalidraw","version":2,"elements":[{"id":"ok","type":"rectangle","x":0,"y":100,"width":40,"height":30,"strokeColor":"#000","backgroundColor":"transparent","strokeWidth":2,"opacity":100,"angle":0}]}';
+       assert.strictEqual(importExcText(validExc,{x:0,y:0}),true,'all-valid excalidraw imports');
+       assert.deepStrictEqual(toasts.map(x=>x[0]),['ok'],'all-valid excalidraw keeps the plain ok toast');
+       assert.strictEqual(toasts[0][1],_getT().excImported,'all-valid excalidraw keeps the excImported message');
+     }finally{UI.toast=_otExc}
+    }
     console.log('  ✓ excalidraw import (element mapping, styles, tombstones, reject paths)');
   }
 
@@ -14731,9 +14784,72 @@ try {
         const overflowDio=drawioToShapes(dioImgHead+overflowGeo+dioImgTail);
         assert.strictEqual(overflowDio.length,1,'drawio cell with non-finite width is dropped at conversion');
         assert.ok(overflowDio.every(validShape),'drawio conversion output satisfies validShape');
-        const overflowSvg=svgToShapes('<svg viewBox="0 0 100 100"><rect x="0" y="0" width="1e999" height="50"/><rect x="0" y="60" width="40" height="30"/></svg>');
+        const overflowSvgSrc='<svg viewBox="0 0 100 100"><rect x="0" y="0" width="1e999" height="50"/><rect x="0" y="60" width="40" height="30"/></svg>';
+        const overflowSvg=svgToShapes(overflowSvgSrc);
         assert.strictEqual(overflowSvg.length,1,'SVG rect with non-finite width is dropped at conversion');
         assert.ok(overflowSvg.every(validShape),'SVG conversion output satisfies validShape');
+
+        // ADR-0797 negative-first: foreign XML/JSON conversion keeps the
+        // importable survivor, but the dropped corrupt shape must surface as
+        // the same warning used by .board intake.
+        {const toasts=[];const _otCvt=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+         try{
+           reset();
+           assert.strictEqual(importSvgText(overflowSvgSrc,{x:0,y:0}),true,'mixed-validity SVG imports the valid survivor');
+           assert.strictEqual(state.shapes.length,1,'mixed-validity SVG drops the non-finite rect');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'mixed-validity SVG warns instead of reporting plain success');
+           assert.strictEqual(toasts[0][1],_getT().importDropped,'mixed-validity SVG uses the importDropped warning');
+           reset();toasts.length=0;
+           assert.strictEqual(importSvgText('<svg viewBox="0 0 100 100"><rect x="0" y="60" width="40" height="30"/></svg>',{x:0,y:0}),true,'all-valid SVG imports');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['ok'],'all-valid SVG keeps the plain ok toast');
+           assert.strictEqual(toasts[0][1],_getT().svgImported,'all-valid SVG keeps the svgImported message');
+
+           reset();toasts.length=0;
+           assert.strictEqual(importDrawioText(dioImgHead+overflowGeo+dioImgTail,{x:0,y:0}),true,'mixed-validity drawio imports the valid survivor');
+           assert.strictEqual(state.shapes.length,1,'mixed-validity drawio drops the non-finite cell');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'mixed-validity drawio warns instead of reporting plain success');
+           assert.strictEqual(toasts[0][1],_getT().importDropped,'mixed-validity drawio uses the importDropped warning');
+           reset();toasts.length=0;
+           assert.strictEqual(importDrawioText(dio,{x:0,y:0}),true,'all-valid drawio imports');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['ok'],'all-valid drawio keeps the plain ok toast');
+           assert.strictEqual(toasts[0][1],_getT().dioImported,'all-valid drawio keeps the dioImported message');
+
+           const dioCell=(id,x,y,w,h)=>'<mxCell id="'+id+'" value="" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" as="geometry"/></mxCell>';
+           const dioPage=(nm,cells)=>'<diagram name="'+nm+'"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'+cells+'</root></mxGraphModel></diagram>';
+           const dioMulti='<mxfile>'+dioPage('P1',dioCell('bad',0,0,'1e999',50)+dioCell('ok1',0,100,40,30))+dioPage('P2',dioCell('ok2',200,0,40,30))+'</mxfile>';
+           reset();state.pages=null;state.curPg=null;toasts.length=0;
+           assert.strictEqual(importDrawioText(dioMulti,{x:0,y:0}),true,'mixed-validity multi-page drawio imports');
+           assert.strictEqual(state.shapes.length,2,'mixed-validity multi-page drawio keeps only the valid cells');
+           assert.deepStrictEqual((state.pages||[]).map(p=>p.name),['P1','P2'],'mixed-validity multi-page drawio keeps both pages');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'mixed-validity multi-page drawio warns instead of reporting plain success');
+           assert.strictEqual(toasts[0][1],_getT().importDropped,'mixed-validity multi-page drawio uses the importDropped warning');
+
+           reset();state.pages=null;state.curPg=null;toasts.length=0;
+           const dioMultiOk='<mxfile>'+dioPage('P1',dioCell('ok1a',0,0,40,50)+dioCell('ok1b',0,100,40,30))+dioPage('P2',dioCell('ok2',200,0,40,30))+'</mxfile>';
+           assert.strictEqual(importDrawioText(dioMultiOk,{x:0,y:0}),true,'all-valid multi-page drawio imports');
+           assert.strictEqual(state.shapes.length,3,'all-valid multi-page drawio keeps every cell');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['ok'],'all-valid multi-page drawio keeps the plain ok toast');
+           assert.strictEqual(toasts[0][1],_getT().dioImported,'all-valid multi-page drawio keeps the dioImported message');
+
+           reset();state.pages=null;state.curPg=null;toasts.length=0;
+           const dioMultiLost='<mxfile>'+dioPage('P1',dioCell('ok1c',0,0,40,50))+'<diagram name="Bad"></diagram>'+dioPage('P2',dioCell('ok2b',200,0,40,30))+'</mxfile>';
+           assert.strictEqual(importDrawioText(dioMultiLost,{x:0,y:0}),true,'multi-page drawio with one corrupt page imports the valid pages');
+           assert.strictEqual(state.shapes.length,2,'multi-page drawio with one corrupt page keeps only the valid cells');
+           assert.deepStrictEqual((state.pages||[]).map(p=>p.name),['P1','P2'],'multi-page drawio with one corrupt page keeps the valid pages');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'multi-page drawio warns when a whole page is dropped');
+           assert.strictEqual(toasts[0][1],_getT().importDropped,'multi-page drawio page loss uses the importDropped warning');
+
+           reset();state.pages=null;state.curPg=null;toasts.length=0;
+           const cmpBody='<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'+dioCell('cok',0,0,40,30)+'</root></mxGraphModel>';
+           const cp=async x=>{const ds=new CompressionStream('deflate-raw'),w=ds.writable.getWriter();w.write(new TextEncoder().encode(encodeURIComponent(x)));w.close();const buf=new Uint8Array(await new Response(ds.readable).arrayBuffer());return btoa(String.fromCharCode(...buf))};
+           const compressedMixed='<mxfile><diagram name="C1">'+(await cp(cmpBody))+'</diagram><diagram name="CBad">%%%%</diagram></mxfile>';
+           assert.strictEqual(importDrawioText(compressedMixed,{x:0,y:0}),true,'partially corrupt compressed drawio is accepted for async import');
+           for(let i=0;i<20&&!state.shapes.length;i++)await new Promise(r=>setTimeout(r,5));
+           assert.strictEqual(state.shapes.length,1,'partially corrupt compressed drawio keeps only the inflatable page');
+           assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'partially corrupt compressed drawio warns instead of reporting plain success');
+           assert.strictEqual(toasts[0][1],_getT().importDropped,'compressed drawio page loss uses the importDropped warning');
+         }finally{UI.toast=_otCvt}
+        }
 
         reset();
         state.pages=null;state.curPg=null;
@@ -15312,7 +15428,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2016; // prev 1998 + 3 ADR-0795 exc/drawio pending-image warning asserts + 15 ADR-0796 import dropped-shapes warning asserts
+  pass += 2062; // prev 1998 + 3 ADR-0795 exc/drawio pending-image warning asserts + 15 ADR-0796 import dropped-shapes warning asserts + 46 ADR-0797 restore/conversion dropped-shape warning asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
