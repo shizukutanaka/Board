@@ -12401,6 +12401,53 @@ try {
     console.log('  ✓ wave5-board27: autosave read/write interleaving cannot persist mixed shape+tomb generations');
   }
 
+  // ADR-0798 negative-first: startup load is an intake boundary too. A saved
+  // record mixing valid and corrupt entries must load the valid survivors but
+  // warn; tombstone-shadowed drops are normal sync semantics and stay silent.
+  {
+    const resetLoadState=()=>{state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.pages=null;state.curPg=null;};
+    resetLoadState();
+    const origDb=Persist.db,fakeDb=makeFakeIdb();
+    Persist.db=fakeDb;
+    fakeDb._stores.set('docs',new Map());fakeDb._stores.set('imgs',new Map());
+    const toasts=[];const _otLoad=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+    try{
+      const good=Shape.make('rect',{x:5,y:5,w:20,h:20});
+      const bad={type:'triangle',x:0,y:0,w:10,h:10,id:'bad-load',stroke:'#000',fill:null,size:2,opacity:1,z:99};
+      const docs=fakeDb._stores.get('docs');
+      const put=rec=>docs.set(DOC_KEY,JSON.parse(JSON.stringify(rec)));
+      const base=extra=>Object.assign({v:_codeVer,shapes:[],viewport:{x:0,y:0,zoom:1},docName:'load',savedAt:1},extra);
+
+      put(base({shapes:[good,bad]}));
+      await Persist.load();
+      assert.deepStrictEqual(state.shapes.map(s=>s.id),[good.id],'mixed-validity startup load keeps only the valid shape');
+      assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'mixed-validity startup load warns instead of staying silent');
+      assert.strictEqual(toasts[0][1],_getT().importDropped,'startup load uses the importDropped warning');
+
+      resetLoadState();toasts.length=0;
+      put(base({shapes:[good]}));
+      await Persist.load();
+      assert.deepStrictEqual(state.shapes.map(s=>s.id),[good.id],'all-valid startup load keeps the valid shape');
+      assert.deepStrictEqual(toasts,[],'all-valid startup load stays silent');
+
+      resetLoadState();toasts.length=0;
+      const tombShape=Shape.make('rect',{x:0,y:0,w:10,h:10});
+      put(base({shapes:[tombShape],wc:{[tombShape.id]:{_del:{peer:'peerT',seq:1,ts:123}}}}));
+      await Persist.load();
+      assert.ok(!state.shapes.find(s=>s.id===tombShape.id),'startup load still drops a shape shadowed by its persisted delete tombstone');
+      assert.ok(state.wclock[tombShape.id]&&state.wclock[tombShape.id]._del,'startup load retains the shadowing tombstone');
+      assert.deepStrictEqual(toasts,[],'tombstone-shadowed startup load stays silent');
+
+      resetLoadState();
+      put(base({shapes:[good,bad]}));
+      UI.toast=()=>{throw new Error('toast unavailable')};
+      await Persist.load();
+      assert.deepStrictEqual(state.shapes.map(s=>s.id),[good.id],'startup load completes even when the warning notification fails');
+      assert.strictEqual(state.docName,'load','startup load finishes the document metadata handoff after notification failure');
+    }finally{UI.toast=_otLoad;Persist.db=origDb;resetLoadState();}
+    console.log('  ✓ Persist.load warns only when corrupt saved shapes are dropped (ADR-0798, 11 asserts)');
+  }
+
   // wave5-board6 probe: autosave failure visibility. Two failure classes matter:
   // (1) an opened db whose write transaction aborts (quota/disk), and (2) IndexedDB
   // being unavailable at boot (blocked/private storage). The first already toasts;
