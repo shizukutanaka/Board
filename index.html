@@ -837,7 +837,7 @@ const _scl=()=>_sl().clear(),_sad=id=>{const s=byId(id);if(s&&_sv(s)&&_pgOk(s))_
 const _selN=()=>_sl().size;   // ADR-0334
 const _selUnl=f=>_selAny(s=>f(s)&&!_lk(s));   // ADR-0454: unlocked-selection predicate
 const _nS=()=>_sh().length;   // ADR-0425
-const _sv=s=>s.visible!==0,_lk=s=>s.locked,_hd=s=>s.visible===0,_fS=s=>s.fontSize,_wh=(e,w,ht)=>{e.width=w;e.height=ht},_sk=s=>s.stroke,_fi=s=>s.fill,_lb=s=>s.label,_rt=s=>s.rotate,_du=s=>s.dataUrl,_gi=s=>s.groupId,_oP=s=>s.opacity,_lP=s=>s.labelPos,_sp=s=>s.spacing,_el=s=>s.elbow,_va=s=>s.valign,_szz=s=>s.size,_txx=s=>s.text,_ftt=s=>s.font,_coo=s=>s.color,_cv=()=>_ce('canvas'),_g2=c=>c.getContext('2d'),_ln=x=>x.length,_s0=(x,n)=>x.slice(0,n),_s80=x=>_s0(x,80),_ix=(a,b)=>a.indexOf(b),_ew=(x,y)=>x.endsWith(y),_trm=x=>x.trim(),_sw=(x,y)=>x.startsWith(y),_dsp=(e,v)=>e.style.display=v,_hdn=(e,v)=>e.hidden=v,_oC=(e,f)=>e.onclick=f,_dk=k=>ptr.dragKind===k;   // ADR-0425/../0447
+const _sv=s=>s.visible!==0,_lk=s=>s.locked,_hd=s=>s.visible===0,_fS=s=>s.fontSize,_wh=(e,w,ht)=>{e.width=w;e.height=ht},_sk=s=>s.stroke,_fi=s=>s.fill,_lb=s=>s.label,_rt=s=>s.rotate,_du=s=>s.dataUrl,_gi=s=>s.groupId,_oP=s=>s.opacity,_lP=s=>s.labelPos,_sp=s=>s.spacing,_el=s=>s.elbow,_va=s=>s.valign,_szz=s=>s.size,_txx=s=>s.text,_ftt=s=>s.font,_coo=s=>s.color,_cv=()=>_ce('canvas'),_g2=c=>c.getContext('2d'),_ln=x=>x.length,_s0=(x,n)=>x.slice(0,n),_su=(x,n)=>_s0(x,n-(x.codePointAt(n-1)>65535)),_s80=x=>_su(x,80),_ix=(a,b)=>a.indexOf(b),_ew=(x,y)=>x.endsWith(y),_trm=x=>x.trim(),_sw=(x,y)=>x.startsWith(y),_dsp=(e,v)=>e.style.display=v,_hdn=(e,v)=>e.hidden=v,_oC=(e,f)=>e.onclick=f,_dk=k=>ptr.dragKind===k;   // ADR-0425/../0447
 const _fin=Number.isFinite;   // ADR-0334
 const _min=Math.min,_max=Math.max,_abs=Math.abs;   // ADR-0337
 const _ga=(e,n)=>e.getAttribute(n),_sa=(e,n,v)=>e.setAttribute(n,v),_ap=(p,c)=>p.appendChild(c),_AL='aria-label',_AP='aria-pressed';   // ADR-0340/0392/0394/0399
@@ -1165,7 +1165,7 @@ const state={
   pages:null,curPg:null,   // ADR-0646: curPg is a LOCAL view filter — peers may sit on different pages
   lastSaveAt:0,
   // ---- v1.1 sync ----
-  peerId:PEER_ID+'.'+uid().slice(0,6),   // ADR-0459: per-boot incarnation — seq restarts can't collide with peers' seenOps
+  peerId:PEER_ID+'.'+_s0(uid(),6),   // ADR-0459: per-boot incarnation — seq restarts can't collide with peers' seenOps
   seq:0,                    // monotonic op counter for CRDT clock
   _lastTs:0,                // monotonic-clock floor: local clocks never regress (HLC-lite)
   _lastRep:null,            // clock of the newest applied 'replace' — concurrent swaps pick one winner (ADR-0614)
@@ -2290,7 +2290,7 @@ function _pgBar(){const el=_g('pgBar');if(!el)return;_hdn(el,!_pgOn());if(!_pgOn
 const tb=_g('pgTabs');if(!tb)return;
 const sig=state.pages.map(p=>p.id+'\x1f'+p.name).join();let _fid;   // ADR-0683: unit-separator join — ('p1','12') vs ('p11','2') used to collide and skip the chip rebuild
 if(sig!==_pgSig){_pgSig=sig;const _fe=_aE();_fid=_fe&&_fe._pgid;_tC(tb,'');   // ADR-0683: remember the focused chip before the wipe
-for(const p of state.pages){const c=_ce('button');c.className='pg-b pg-t';c.title=p.name;c._pgid=p.id;c.setAttribute('aria-label',p.name);_tC(c,_s0(p.name,12));   // ADR-0682: visible text truncates at 12 chars — SR users still get the full page name
+for(const p of state.pages){const c=_ce('button');c.className='pg-b pg-t';c.title=p.name;c._pgid=p.id;c.setAttribute('aria-label',p.name);_tC(c,_su(p.name,12));   // ADR-0682: visible text truncates at 12 chars — SR users still get the full page name
 _oC(c,()=>c._pgid===state.curPg?_pgRename():switchPage(c._pgid));   // click the live tab to rename — keeps 0646's rename path one click away
 _ap(tb,c)}}
 for(const c of tb.children||[]){const on=c._pgid===state.curPg;c.classList.toggle('on',on);if(on)c.setAttribute('aria-current','page');else c.removeAttribute('aria-current')}
@@ -2657,7 +2657,7 @@ function describeShape(s){
   // coordinates. Truncated so a long note does
   const txt=_trm(_St(_txx(s)||_lb(s)||'').replace(/\s+/g,' '));
   let d=nm;
-  if(txt)d+=` “${_ln(txt)>30?_s0(txt,30)+'…':txt}”`;
+  if(txt)d+=` “${_ln(txt)>30?_su(txt,30)+'…':txt}”`;
   d+=` @ ${_rnd(b.x)},${_rnd(b.y)}`;
   if(_lk(s))d+=` ${t('ctxLock')}`;
   if(_hd(s)||_oP(s)===0)d+=` ${t('tagHidden')}`;   // ADR-0371/0440: hidden/transparent (RTC/undo can still select one)
@@ -4824,19 +4824,19 @@ function _textCascade(s,wp){
   // ADR-0273: tab-separated intake → sticky gr
   // columns, rows → rows). Any cell may be empty.
   if(/\t/.test(txt)&&txt.includes('\n')){
-    const rows=_spL(_s0(txt,PASTE_MAX_CHARS)).map(r=>r.split('\t'));
+    const rows=_spL(_su(txt,PASTE_MAX_CHARS)).map(r=>r.split('\t'));
     const C=_max(...rows.map(_ln)),R=_ln(rows);
     const sw=160,sh=96,gx=16,gy=16;
     const x0=wp.x-(C*sw+(C-1)*gx)/2,y0=wp.y-(R*sh+(R-1)*gy)/2;
     const built=[];
     rows.forEach((row,ri)=>_s0(row,C).forEach((cell,ci)=>{
       const v=_trm(_St(cell||''));
-      if(v)_pu(built,_smk('sticky',{x:x0+ci*(sw+gx),y:y0+ri*(sh+gy),w:sw,h:sh,color:_YW,text:_s0(v,2000)}));
+      if(v)_pu(built,_smk('sticky',{x:x0+ci*(sw+gx),y:y0+ri*(sh+gy),w:sw,h:sh,color:_YW,text:_su(v,2000)}));
     }));
     if(_ln(built)){_cmt({op:'addMany',shapes:built});_ss(built.map(x=>x.id));_iv();_oT('textPasted')}
     return true;
   }
-  const fs=16,body=_s0(txt,PASTE_MAX_CHARS);
+  const fs=16,body=_su(txt,PASTE_MAX_CHARS);
   const lines=_spL(body);
   const w=_min(600,_max(60,_max(...lines.map(_ln))*fs*0.55));
   const sh=_smk('text',{x:wp.x-w/2,y:wp.y-(_ln(lines)*fs*1.4)/2,w,h:_ln(lines)*fs*1.4,text:body,fontSize:fs});
@@ -7215,15 +7215,15 @@ function drawioToShapes(txt,xmeta){
     const x=_oo.x+(_doff.get(c)||0)+(+_ga(g,'x')||0),y=_oo.y+(+_ga(g,'y')||0),w=+_ga(g,'width')||0,ht=+_ga(g,'height')||0;
     const lbl=_dioLabel(_ga(c,'value')||(_uo&&_ga(_uo,'label')));
     let s;
-    if('ellipse' in sty||sty.shape==='cylinder'||sty.shape==='cloud')s=_smk('ellipse',{x,y,w:w||120,h:ht||80,label:_s0(lbl,240)});   // ADR-0274
-    else if(sty.shape==='rhombus'||'rhombus' in sty)s=_smk('diamond',{x,y,w:w||120,h:ht||80,label:_s0(lbl,240)});
-    else if('swimlane' in sty||sty.shape==='swimlane')s=_smk('frame',{x,y,w:w||800,h:ht||500,label:_s0(lbl,120)});   // ADR-0226
-    else if(sty.shape==='note'){s=_smk('sticky',{x,y,w:w||160,h:ht||160,color:_YW,text:_s0(lbl,2000)});   // ADR-0226
+    if('ellipse' in sty||sty.shape==='cylinder'||sty.shape==='cloud')s=_smk('ellipse',{x,y,w:w||120,h:ht||80,label:_su(lbl,240)});   // ADR-0274
+    else if(sty.shape==='rhombus'||'rhombus' in sty)s=_smk('diamond',{x,y,w:w||120,h:ht||80,label:_su(lbl,240)});
+    else if('swimlane' in sty||sty.shape==='swimlane')s=_smk('frame',{x,y,w:w||800,h:ht||500,label:_su(lbl,120)});   // ADR-0226
+    else if(sty.shape==='note'){s=_smk('sticky',{x,y,w:w||160,h:ht||160,color:_YW,text:_su(lbl,2000)});   // ADR-0226
       if(sty.fillColor&&sty.fillColor!=='none')s.color=sty.fillColor}
-    else if(('text' in sty||sty.text===1)&&!w&&!ht)s=_smk('text',{x,y,w:120,h:24,text:_s0(lbl,2000)});
-    else s=_smk('rect',{x,y,w:w||120,h:ht||80,label:_s0(lbl,240)});
+    else if(('text' in sty||sty.text===1)&&!w&&!ht)s=_smk('text',{x,y,w:120,h:24,text:_su(lbl,2000)});
+    else s=_smk('rect',{x,y,w:w||120,h:ht||80,label:_su(lbl,240)});
     {const _im=(sty.shape==='image')?(_ga(c,'style')||'').match(/image=(data:image\/[^;]*;base64,[^;]*)/):null;   // ADR-0259/0379: inline image bytes only — external/non-image URLs are not valid image shapes
-     if(_im)s=_smk('image',{x,y,w:w||120,h:ht||80,dataUrl:_im[1].slice(0,IMG_DATAURL_MAX),label:_s0(lbl,240)})   // ADR-0353
+     if(_im)s=_smk('image',{x,y,w:w||120,h:ht||80,dataUrl:_s0(_im[1],IMG_DATAURL_MAX),label:_su(lbl,240)})   // ADR-0353
     }
     if(sty.rounded==='1'&&_hb(s))s.r=8;
     if(sty.fillColor)s.fill=sty.fillColor==='none'?'none':sty.fillColor;   // ADR-0288
@@ -7285,7 +7285,7 @@ function drawioToShapes(txt,xmeta){
     if(sa&&af)s.aF=af;
     if(sb&&bf)s.bF=bf;
     if(xmeta&&(sty.boardA||sty.boardB))xmeta.edges.set(s.id,{a:_dioDec(sty.boardA),b:_dioDec(sty.boardB),aF:af,bF:bf});
-    const lbl=_dioLabel(_ga(c,'value')||(_uo&&_ga(_uo,'label')));if(lbl)s.label=_s0(lbl,240);
+    const lbl=_dioLabel(_ga(c,'value')||(_uo&&_ga(_uo,'label')));if(lbl)s.label=_su(lbl,240);
     {const _lx=g?_ga(g,'x'):null;if(_lx!=null&&_lx!==''){const _t=(+_lx+1)/2;if(_fin(_t))s.labelPos=_c01(+_t.toFixed(3))}}   // ADR-0264
     if(sty.rounded==='1')s.r=8;                                           // ADR-0269
     _dioStyApply(s,sty,_hid);                                            // ADR-0258 (edges gain opacity)
@@ -7330,7 +7330,7 @@ function importDrawioText(txt,wp,pd=0){
   const _dgs=[..._St(txt||'').matchAll(/<diagram\b[^>]*>[\s\S]*?<\/diagram>/g)];
   if(_ln(_dgs)>1){
     const per=[];let pgVp=null,pgNm=null,pgDrop=0,xmeta={ids:_mP(),edges:_mP()};
-    for(const dm of _dgs.slice(0,64)){
+    for(const dm of _s0(_dgs,64)){
       let sh=null;try{sh=drawioToShapes('<mxfile>'+dm[0]+'</mxfile>',xmeta)}catch(_){sh=null}
       sh?pgDrop+=sh._d||0:pd++;
       if(pgVp==null&&_dioVp)pgVp=_dioVp;if(pgNm==null)pgNm=_dioNm;
@@ -7646,7 +7646,7 @@ function svgToShapes(txt){
       if(content){
         const p=_svgMPt(m2,+_ga(el,'x')||0,+_ga(el,'y')||0);
         const fs=_svgStyle(el,_grad).fontSize||16;
-        s=_smk('text',{x:p.x,y:p.y-fs,w:_min(600,_max(60,_ln(content)*fs*0.55)),h:fs*1.4,text:_s0(content,200),fontSize:fs});
+        s=_smk('text',{x:p.x,y:p.y-fs,w:_min(600,_max(60,_ln(content)*fs*0.55)),h:fs*1.4,text:_su(content,200),fontSize:fs});
       }
     }
     if(s){const st=_svgStyle(el,_grad);if(s.type!=='text')delete st.fontSize;_oa(s,st);_pu(shapes,s)}
@@ -7709,12 +7709,12 @@ function excToShapes(txt){
       case _REC:s=_smk('rect',{x:e.x,y:e.y,w:W,h:H});break;
       case'ellipse':s=_smk('ellipse',{x:e.x,y:e.y,w:W,h:H});break;
       case'diamond':s=_smk('diamond',{x:e.x,y:e.y,w:W,h:H});break;   // ADR-0061: real type
-      case'frame':s=_smk('frame',{x:e.x,y:e.y,w:W,h:H,label:_iS(e.name)?_s0(e.name,120):''});break;
+      case'frame':s=_smk('frame',{x:e.x,y:e.y,w:W,h:H,label:_iS(e.name)?_su(e.name,120):''});break;
       case'text':{
         const fs=_fin(e.fontSize)?e.fontSize:16;
         const content=_St(e.text||'');
         if(!_trm(content))break;
-        s=_smk('text',{x:e.x,y:e.y,w:W||_min(600,_max(60,_ln(content)*fs*0.55)),h:H||fs*1.4,text:_s0(content,2000),fontSize:fs});
+        s=_smk('text',{x:e.x,y:e.y,w:W||_min(600,_max(60,_ln(content)*fs*0.55)),h:H||fs*1.4,text:_su(content,2000),fontSize:fs});
         if(e.textAlign==='left'||e.textAlign==='right')s.align=e.textAlign;   // ADR-0230
         if(e.autoResize===false)s.wrap=1;                                     // ADR-0412: excalidraw manual-width text wraps to w
         if(e.fontFamily===3)s.font='mono';else if(e.fontFamily===1||e.fontFamily===5)s.font='serif';   // ADR-0243
@@ -7774,14 +7774,14 @@ function excToShapes(txt){
     // ADR-0266: text bound to a connector → its label (excalidraw arrows
     // carry labels the same way). Board's own re
     // real excalidraw files don't, so match on the parent type instead.
-    if(_conn(p.type)){p.label=_txx(s).slice(0,240);
+    if(_conn(p.type)){p.label=_su(_txx(s),240);
       if(_fS(s))p.fontSize=_fS(s);
       if(e&&e.textAlign&&e.textAlign!=='center')p.align=e.textAlign;   // ADR-0363
       if(e&&_fin(e.lineHeight)&&e.lineHeight!==1.25)p.lineH=_min(4,_max(0.5,e.lineHeight));   // ADR-0323
       shapes.splice(_ix(shapes,s),1);continue;}
     // bLabel parents restore the label on any bo
     // the sticky fold below stays rect-only sinc
-    if(e&&e.bLabel){p.label=_txx(s).slice(0,240);
+    if(e&&e.bLabel){p.label=_su(_txx(s),240);
       if(_fS(s))p.fontSize=_fS(s);
       if(e.textAlign&&e.textAlign!=='center')p.align=e.textAlign;   // ADR-0363
       if(_fin(e.lineHeight)&&e.lineHeight!==1.25)p.lineH=_min(4,_max(0.5,e.lineHeight));   // ADR-0323
@@ -8751,7 +8751,7 @@ const Net={
       // WebRTC peers don't ride the BroadcastChann
       // the DataChannel lifecycle (added here, rem
       // 15s reaper — else a live idle connection's
-      this._rtcPeerId='rtc:'+uid().slice(0,4);
+      this._rtcPeerId='rtc:'+_s0(uid(),4);
       this._touchPeer(this._rtcPeerId);
       // snapshot to new peer (ops for merge); ADR-
       try{const _sm=_JS(this._snapshotMsg());
@@ -8881,7 +8881,7 @@ const Share={
     // link must not leave the user staring at an
     // still pinned in the address bar.
     const clearHash=()=>{try{history.replaceState(null,'',location.pathname)}catch(_){}};
-    let kind=parts[0].slice(0,2),body=parts[0].slice(2);
+    let kind=_s0(parts[0],2),body=parts[0].slice(2);
     let json;
     try{
       if(kind==='e:'){
@@ -9554,7 +9554,7 @@ const UI={
     // self avatar
     const self=_ce('div');
     self.className='peer-avatar self';
-    _tC(self,_pi().slice(0,2).toUpperCase());
+    _tC(self,_s0(_pi(),2).toUpperCase());
     self.title=t('you');
     _ap(stack,self);
     // remote peers
