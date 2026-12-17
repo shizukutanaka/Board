@@ -935,7 +935,7 @@ const checks = [
   ['drawio edge opacity export (ADR-0262)', html.includes('_rnd(_oP(s)*100)')],
   ['drawio rotation= ↔ s.rotate on vertices (ADR-0261)', html.includes("rotation='+_rnd(_rt(s))")&&html.includes("+sty.rotation)s.rotate")],
   ['drawio flipH/flipV ↔ s.flip bitmask (ADR-0260)', html.includes("r+='flipH=1;'")&&html.includes("sty.flipH==='1'")],
-  ['drawio shape=image round-trips s.dataUrl (ADR-0259)', html.includes("sty+='shape=image;'")&&html.includes("sty+='image='+_du(s)")&&html.includes("_im[1].slice(0,IMG_DATAURL_MAX)")],
+  ['drawio shape=image round-trips s.dataUrl (ADR-0259)', html.includes("sty+='shape=image;'")&&html.includes("sty+='image='+_du(s)")&&html.includes("_s0(_im[1],IMG_DATAURL_MAX)")],
   ['excalidraw export embeds viewport in appState (ADR-0257)', html.includes("scrollX:-_vp().x,scrollY:-_vp().y,zoom:{value:_vp().zoom}")],
   ['excalidraw import adopts appState viewport+grid (ADR-0409)', html.includes("if(_vpNull){try{const ap=_JP(txt).appState;")&&html.includes("if('gridSize' in ap)state.showGrid=ap.gridSize!=null")],
   ['drawio import restores grid flag (ADR-0409)', html.includes("g:+_ga(m,'grid')===1")&&html.includes("if(_dioVp.g!=null)state.showGrid=_dioVp.g")],
@@ -1125,7 +1125,8 @@ const checks = [
   ['minimap renders frame shapes (case frame fallthrough to rect)', html.includes("case 'frame':\n        case 'rect':")],
   ['describeShape announces locked and rotated state', html.includes("if(_lk(s))d+=` ${t('ctxLock')}`;") && html.includes("if(_rt(s))d+=` ${_rt(s)}°`;")],
   ['describeShape announces flip/shadow/route (ADR-0414)', html.includes("s.flip&1&&t('ctxFlipH')")&&html.includes("if(_sh2(s))d+=` ${t('ctxShadow')}`")&&html.includes("_el(s)?t('ctxElbow'):t('ctxCurve')")&&html.includes("_fs2(s)==='hatch'||_fs2(s)==='cross'")&&html.includes("if(s.hop)d+=` ${t('ctxHop')}`")],
-  ['describeShape announces text/label content for SR', html.includes("const txt=_trm(_St(_txx(s)||_lb(s)||'').replace(/\\s+/g,' '));") && html.includes("_ln(txt)>30?_s0(txt,30)+'…':txt")],
+  ['describeShape announces text/label content for SR', html.includes("const txt=_trm(_St(_txx(s)||_lb(s)||'').replace(/\\s+/g,' '));") && html.includes("_ln(txt)>30?_su(txt,30)+'…':txt")],
+  ['surrogate-safe display truncation helper; raw _s0 retained for machine formats', html.includes("_s0=(x,n)=>x.slice(0,n)")&&html.includes("_su=(x,n)=>_s0(x,n-(x.codePointAt(n-1)>65535))")&&html.includes("_s80=x=>_su(x,80)")],
   // v1.6.66: resize object-snap
   ['resizeSnap exists and applyResize uses it', html.includes("function resizeSnap(orig,handle,wp)") && html.includes(":resizeSnap(orig,handle,wp); // lock/alt override obj-snap")],
   ['resize commit clears alignment guides', html.includes("ptr.resizeHandle=null;ptr.resizeOrig=null;_zG();")],
@@ -1267,7 +1268,7 @@ const checks = [
   ['pagehide routes through flushIfHidden — iOS swipe-away durable (ADR-0453/0604/0608)', html.includes("'pagehide',()=>{if(ptr.down)_cancelPointerGesture();_clearTouchState();Persist.flushIfHidden('hidden');Net._bcast(_mk('bye'))}")],
   ['peer bye drops presence immediately — no 15s ghost (ADR-0457)', html.includes("case 'bye':{") && html.includes("if(pk&&_pr().delete(pk)){_ivO()")],
   ['room switch sends bye + clears BC peers (ADR-0458)', html.includes("this._send(_mk('bye'));this.bc.close()") && html.includes("if(!_sw(id,'rtc:'))_pr().delete(id)")],
-  ['peer id carries a per-boot incarnation nonce (ADR-0459)', html.includes("peerId:PEER_ID+'.'+uid().slice(0,6)") && html.includes("_sO().clear();_cT(this._snapT)")],
+  ['peer id carries a per-boot incarnation nonce (ADR-0459)', html.includes("peerId:PEER_ID+'.'+_s0(uid(),6)") && html.includes("_sO().clear();_cT(this._snapT)")],
   ['wclock ships inside the IDB doc record (ADR-0460)', html.includes('wc:_wc()') && html.includes("validClock(m[p]))(state.wclock[k]")],
   ['peer join/leave is SR-announced via _pCt delta (ADR-0463)', html.includes('Net._pCt') && html.includes("'peerJoined'") && html.includes("'peerLeft'")],
   ['room switch resets img transfer state (ADR-0464)', html.includes('this._imgSent.clear();this._imgChunks.clear();this._imgOuts.length=0')],
@@ -1302,7 +1303,7 @@ const checks = [
   // v1.6.85: WebRTC peers lifecycle-managed (not heartbeat-reaped after 15s)
   ['_reapPeers exempts rtc: peers from timeout reaping', html.includes("if(_sw(id,'rtc:'))continue;   // WebRTC peers are lifecycle-managed")],
   ['dc.onclose removes the rtc peer', html.includes("if(this._rtcPeerId){_pr().delete(this._rtcPeerId);this._rtcPeerId=null;_ivO();}")],
-  ['dc.onopen stores _rtcPeerId for lifecycle management', html.includes("this._rtcPeerId='rtc:'+uid().slice(0,4);")],
+  ['dc.onopen stores _rtcPeerId for lifecycle management', html.includes("this._rtcPeerId='rtc:'+_s0(uid(),4);")],
   // v1.7.76 / ADR-0017 (FT-20): ICE failure without an open channel showed nothing —
   // connectionState failed toasts once and suppresses the trailing dc.onclose toast
   ['rtc.onconnectionstatechange wired in _wrtcInit', html.includes("this.rtc.onconnectionstatechange=()=>{")],
@@ -1746,7 +1747,7 @@ try {
              getHandles, applyResize, resizeSnap, handleCursor, getRotHandle,
              doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
              copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, copySVG, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
-             _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
+             _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail, _su, _s80,
              _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _pendImgN, _round, _syncTextFinalize,
              _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa: () => _teTa, zoomAt, reverseConn, unbindSelection,
              flushErase, _pushEraseBatch: (s) => _eraseBatch.push(s), _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
@@ -1775,7 +1776,7 @@ try {
           getHandles, applyResize, resizeSnap, handleCursor, getRotHandle,
           doGroup, doUngroup, doPaste, doDuplicate, doCopy, doClearAll, pickTop, buildSVG, exportScale, inView, wrapText, wrapTextCached, cycleSel, describeShape,
           copyStyle, pasteStyle, applyStyleToSelection, toggleElbow, toggleBothEnds, _elbowPts, _elbowTrunk, _linePts, _hatchSegs, _hatchCtx, _svgHatch, cycleFillStyle, _fontStr, toggleTextFlag, doMatchSize, _placeCopies, _connLabelXY, _drawImgLabel, _wayArr, _svgImgLabel, toggleRound, cycleStickyColor, wrapInFrame, doPasteAt, doPasteInPlace, selectSamePaint, selectSameType, showAllShapes, _stickyChain, _fitIfEmptyView, toggleCurve, toggleLineArrow, toggleStickyText, selectFrameContents, selectInverse, unlockAll, exportViewportPNG, cycleArrowHead, _connPathPts, _pathAt, _pathNearestT, snapSelToGrid, importBoardText, importDrawioText, copyBoardJSON, copySVG, resetRoute, fitFrames, cycleTextAlign, fontSizeStep, _curveCtrl, _curveSegs, _qconnShape, _qdotAt, _qdots, _eqGapSnap,
-          _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail,
+          _buildGrid, _queryGrid, _gridRectCandidates, sortZ, createShapeKbd, pickTool, penWidths, snapBox, _snapIndex, moveDelta, _endPointBind, _snapBoxIdx, dashArr, validShape, _imgKey, _predTail, _su, _s80,
           _sfbCapture, _sfbFlush, _sbf, doLock, connEnds, computeConnClears, doRotate, doDelete, keyBetween, reindexFrac, validRemotePayload, clampZoom, MIN_ZOOM, MAX_ZOOM, Net, clockNewer, nowTs, resizeAfterTextEdit, withFrameChildren, nudgeSelection, _frameOf, shapeRot, Persist, coalescedSamples, beginPen, contPen, abortGesture, ptr, _gresizeDrag, _gresizeCommit, _mapToBox, _grotDrag, _grotCommit, _rotShape, _grpRotHandle, _syncStylePanelIfChanged, _syncStylePanel, pickOrMarquee, wheelPx, imeShouldCommit, roundShapesForExport, _pendImgN, _round, _syncTextFinalize,
           _sqNav, _sqAdvance, _setSq, _sqMatches, _grpMapGet, zoomToSelection, _fitViewport, UI, _trapStep, _watchDPR, copyText, Minimap, recognizeStroke, doBeautify, _selShapes, _ss, exportSelection, openTextEditor, positionTextEditor, _teFollow, _getTeTa, _getT, zoomAt, reverseConn, unbindSelection,
           flushErase, _pushEraseBatch, _cancelPointerGesture, _longPressFire, _armLongPress, _clearLongPress, _syncDocTitle, Presentation, canvas, resize,
@@ -3643,6 +3644,30 @@ try {
   assert.strictEqual(cycleSel(['a','b','c'],'x',1),'a','cycleSel unknown cur + forward → first');
   assert.strictEqual(cycleSel(['a','b','c'],'x',-1),'c','cycleSel unknown cur + backward → last');
   console.log('  ✓ cycleSel: forward/backward/wrap/unknown-current');
+
+  // surrogate-safe display truncation: page/doc names, imported labels/text, and SR quotes
+  // all cap user text in UTF-16 code units, but must not leave the upper half of a pair.
+  {
+    const pair='\u{1F600}';
+    assert.strictEqual(_su('x'.repeat(11)+pair+'tail',12),'x'.repeat(11),'truncation drops a split high surrogate at the 12-unit page-tab boundary');
+    assert.strictEqual(_su('x'.repeat(11)+'\u{20000}'+'tail',12),'x'.repeat(11),'a plane-2 boundary pair drops exactly one code unit, not one per plane');
+    assert.strictEqual(_su('x'.repeat(10)+pair+'tail',12),'x'.repeat(10)+pair,'a valid pair ending exactly at the cap is preserved');
+    const within='abc'+pair;
+    assert.strictEqual(_su(within,12),within,'within-limit non-BMP text is unchanged');
+    assert.strictEqual(_su('abcdef',3),'abc','ordinary ASCII truncation is unchanged');
+    assert.strictEqual(_su('',3),'','empty input stays empty');
+    assert.strictEqual(_s80('y'.repeat(79)+pair+'tail'),'y'.repeat(79),'_s80 drops a split high surrogate at the page/doc-name boundary');
+    assert.strictEqual(_s80('y'.repeat(78)+pair+'tail'),'y'.repeat(78)+pair,'_s80 preserves a valid pair ending exactly at 80 units');
+    const excFrame=name=>excToShapes(JSON.stringify({type:'excalidraw',elements:[{type:'frame',x:0,y:0,width:100,height:80,name}]}))[0];
+    assert.strictEqual(excFrame('n'.repeat(119)+pair+'tail').label,'n'.repeat(119),'excalidraw frame label drops a split high surrogate at the 120-unit boundary');
+    assert.strictEqual(excFrame('n'.repeat(118)+pair+'tail').label,'n'.repeat(118)+pair,'excalidraw frame label preserves a valid pair ending exactly at 120 units');
+    const lone=str=>{for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);if(c>=55296&&c<=56319){const d=str.charCodeAt(i+1);if(!(d>=56320&&d<=57343))return true}if(c>=56320&&c<=57343){const d=str.charCodeAt(i-1);if(!(d>=55296&&d<=56319))return true}}return false};
+    const announced=describeShape({type:'rect',x:0,y:0,w:10,h:10,label:'z'.repeat(29)+pair+'tail'});
+    assert.ok(!lone(announced),'SR quote for a boundary-split label contains no isolated surrogate');
+    const announcedOk=describeShape({type:'rect',x:0,y:0,w:10,h:10,label:'z'.repeat(28)+pair+'tail'});
+    assert.ok(announcedOk.includes(pair),'SR quote preserves a valid pair ending exactly at the 30-unit boundary');
+    console.log('  ✓ surrogate-safe display truncation: boundary pairs dropped or preserved, labels/names unchanged when valid (12 asserts)');
+  }
 
   // describeShape - SR shape announcement
   assert.ok(describeShape({type:'rect',x:10,y:20,w:100,h:50}).endsWith('@ 10,20'),'describeShape includes rounded position');
@@ -15475,7 +15500,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2062; // prev 1998 + 3 ADR-0795 exc/drawio pending-image warning asserts + 15 ADR-0796 import dropped-shapes warning asserts + 46 ADR-0797 restore/conversion dropped-shape warning asserts
+  pass += 2074; // prev 2062 + 12 surrogate-safe display truncation asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
