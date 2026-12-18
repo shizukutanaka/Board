@@ -6941,38 +6941,31 @@ function _b64E(u8){let s='';for(let i=0;i<_ln(u8);i+=8192)s+=String.fromCharCode
 function _b64D(t){const s=atob(t),u8=new Uint8Array(_ln(s));for(let i=0;i<_ln(s);i++)u8[i]=s.charCodeAt(i);return u8}
 // Insert the scene chunk right after IHDR (offset 33). Returns a new
 // Uint8Array, or null when the input is not a PNG (caller keeps the original).
-function _pngEmbed(buf,json){
-  const u8=buf instanceof Uint8Array?buf:new Uint8Array(buf);
-  if(!_pngIs(u8))return null;
-  const td=new TextEncoder().encode(_SCENEKEY+'\0'+_b64E(new TextEncoder().encode(json)));
-  const chunk=new Uint8Array(_ln(td)+12),dv=new DataView(chunk.buffer);
-  dv.setUint32(0,_ln(td));chunk.set([116,69,88,116],4);chunk.set(td,8);   // 'tEXt'
-  dv.setUint32(_ln(td)+8,_crc32(chunk.subarray(4,_ln(td)+8)));
-  const out=new Uint8Array(_ln(u8)+_ln(chunk));
-  out.set(u8.subarray(0,33));out.set(chunk,33);out.set(u8.subarray(33),33+_ln(chunk));
-  return out}
+function _pngEmbed(buf,json){const u8=buf instanceof Uint8Array?buf:new Uint8Array(buf);
+if(!_pngIs(u8))return null;
+const td=new TextEncoder().encode(_SCENEKEY+'\0'+_b64E(new TextEncoder().encode(json))),chunk=new Uint8Array(_ln(td)+12),dv=new DataView(chunk.buffer);
+dv.setUint32(0,_ln(td));chunk.set([116,69,88,116],4);chunk.set(td,8);   // 'tEXt'
+dv.setUint32(_ln(td)+8,_crc32(chunk.subarray(4,_ln(td)+8)));
+const out=new Uint8Array(_ln(u8)+_ln(chunk));
+out.set(u8.subarray(0,33));out.set(chunk,33);out.set(u8.subarray(33),33+_ln(chunk));
+return out}
 // Scene JSON string; null when the PNG carries none; false when a scene
 // chunk is present but undecodable (corrupt — the caller must not silently
 // fall back to treating it as a plain picture).
-function _pngScene(buf){
-  const u8=buf instanceof Uint8Array?buf:new Uint8Array(buf);
-  if(!_pngIs(u8))return null;
-  const dec=new TextDecoder();
-  let o=8;
-  while(o+8<=_ln(u8)){
-    const len=new DataView(u8.buffer,u8.byteOffset+o,4).getUint32(0);
-    if(len>_ln(u8)-o-12)break;
-    const ty=String.fromCharCode(...u8.subarray(o+4,o+8));
-    if(ty==='tEXt'){
-      const d=u8.subarray(o+8,o+8+len);let z=0;while(z<_ln(d)&&d[z])z++;
-      if(dec.decode(d.subarray(0,z))===_SCENEKEY){
-        try{return dec.decode(_b64D(dec.decode(d.subarray(z+1))))}catch(_){return false}
-      }
-    }
-    if(ty==='IEND')break;
-    o+=12+len;
-  }
-  return null}
+function _pngScene(buf){const u8=buf instanceof Uint8Array?buf:new Uint8Array(buf);
+if(!_pngIs(u8))return null;
+const dec=new TextDecoder(),dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+let o=8;
+while(o+8<=_ln(u8)){const len=dv.getUint32(o);
+if(len>_ln(u8)-o-12)break;
+const ty=String.fromCharCode(...u8.subarray(o+4,o+8));
+if(ty==='tEXt'){const d=u8.subarray(o+8,o+8+len);let z=0;while(z<_ln(d)&&d[z])z++;
+if(dec.decode(d.subarray(0,z))===_SCENEKEY){
+if(dv.getUint32(o+8+len)!==_crc32(u8.subarray(o+4,o+8+len)))return false;
+try{return dec.decode(_b64D(dec.decode(d.subarray(z+1))))}catch(_){return false}}}
+if(ty==='IEND')break;
+o+=12+len}
+return null}
 function _svgScene(txt){
   const m=_iS(txt)?txt.match(/<metadata[^>]*data-board-scene[^>]*>([\s\S]*?)<\/metadata>/):null;
   return m?m[1].replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&'):null}

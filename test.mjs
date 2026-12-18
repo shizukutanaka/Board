@@ -2538,6 +2538,15 @@ try {
     const bad = Uint8Array.from(emb);
     for (let i = 53; i < 61; i++) bad[i] = 33; // '!' over the base64 payload → undecodable
     assert.strictEqual(_pngScene(bad), false, 'corrupt scene chunk reports false, not null');
+    const crcScene='{"v":"1","docName":"Emb","shapes":[{"id":"emb1","type":"rect","x":1,"y":2,"w":30,"h":20,"z":0}]}';
+    const embCrc=_pngEmbed(png0,crcScene);
+    const crcBad=Uint8Array.from(embCrc);
+    const payloadAt=33+8+12;
+    crcBad[payloadAt+88]='N'.charCodeAt(0);
+    const mutLen=new DataView(crcBad.buffer,crcBad.byteOffset+33,4).getUint32(0)-12;
+    const mutPayload=String.fromCharCode(...crcBad.subarray(payloadAt,payloadAt+mutLen));
+    assert.strictEqual(JSON.parse(Buffer.from(mutPayload,'base64').toString('utf8')).shapes[0].x,5,'CRC probe mutation stays JSON-valid but changes the scene');
+    assert.strictEqual(_pngScene(crcBad),false,'scene chunk with a CRC mismatch reports false even when the corrupted payload stays JSON-valid');
     assert.strictEqual(_pngScene(new Uint8Array([1, 2, 3])), null, 'non-PNG input has no scene');
     assert.strictEqual(_pngEmbed(new Uint8Array([1, 2, 3]), '{}'), null, 'embed refuses non-PNG input');
     console.log('  ✓ PNG embed scene round trip + corruption signal (ADR-0786)');
@@ -15500,7 +15509,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2074; // prev 2062 + 12 surrogate-safe display truncation asserts
+  pass += 2076; // prev 2074 + 2 PNG scene CRC validation asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
