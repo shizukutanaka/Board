@@ -1359,6 +1359,7 @@ function validPatch(p){
 // frame, persisted), `_`-prefixed writes clobber cache fields (_penSig/_bmp).
 // Batch patches keep `id` only for the byId lookup; it's stripped pre-assign.
 function _stripStruct(p,idToo){delete p.type;if(idToo)delete p.id;for(const k of _ok(p))if(k[0]==='_')delete p[k];return p}
+const _badK=k=>k==='__proto__'||k==='constructor'||k==='prototype';
 function _cleanVal(v,depth){
   if(depth>8)return false;
   if(typeof v==='function')return false;
@@ -1366,7 +1367,7 @@ function _cleanVal(v,depth){
   if(v==null||!_iO(v))return true;   // string/boolean/null are fine
   if(_iA(v))return v.every(x=>_cleanVal(x,depth+1));
   for(const k of _ok(v)){
-    if(k==='__proto__'||k==='constructor'||k==='prototype')return false;
+    if(_badK(k))return false;
     if(!_cleanVal(v[k],depth+1))return false;
   }
   return true;
@@ -1385,8 +1386,8 @@ const _CC_KEYS=_sT(['a','aF','b','bF','x1','y1','x2','y2']);   // ADR-0377
 const _ccOk=q=>q&&_iO(q)&&!_iA(q)&&_ok(q).every(k=>_CC_KEYS.has(k))&&validPatch(q);
 function validRemotePayload(op){
   const patches=a=>_iA(a)&&_ln(a)<=MAX_OP_SHAPES&&a.every(p=>p&&_iS(p.id)&&_ln(p.id)<=64&&validPatch(p));
-  const wcOk=m=>_iO(m)&&_ln(_ok(m))<=MAX_OP_SHAPES&&_ok(m).every(k=>_iO(m[k])&&_ok(m[k]).every(p=>validClock(m[k][p])));   // ADR-0726: wclock map {id:{prop:clock}} — shared by addMany.wc + replace.afterWc
-  const flatWcOk=m=>_iO(m)&&_ln(_ok(m))<=MAX_OP_SHAPES&&_ok(m).every(k=>k!=='__proto__'&&k!=='constructor'&&k!=='prototype'&&validClock(m[k]));   // snapshot add ops carry one shape's flat prop→clock map
+  const wcOk=m=>m&&_iO(m)&&!_iA(m)&&_ln(_ok(m))<=MAX_OP_SHAPES&&_ok(m).every(k=>_idMeta(k)&&m[k]&&_iO(m[k])&&!_iA(m[k])&&_ok(m[k]).every(p=>!_badK(p)&&validClock(m[k][p])));   // ADR-0726: wclock map {id:{prop:clock}} — shared by addMany.wc + replace.afterWc
+  const flatWcOk=m=>_iO(m)&&_ln(_ok(m))<=MAX_OP_SHAPES&&_ok(m).every(k=>!_badK(k)&&validClock(m[k]));   // snapshot add ops carry one shape's flat prop→clock map
   switch(op.op){
     case 'add':    return validShape(op.shape)&&(op.wc==null||flatWcOk(op.wc));
     case 'addMany':    return _iA(op.shapes)&&_ln(op.shapes)<=MAX_OP_SHAPES&&op.shapes.every(validShape)&&(op.wc==null||wcOk(op.wc));   // ADR-0721/0726: validate the clock snapshot too
@@ -1451,7 +1452,7 @@ function validClock(c){
 // Existence LWW: `_add` is the newest present-write, `_del` (ADR-0734) the newest
 // removal. Snapshot op clocks are synthetic ts:0, so real write clocks must ride as metadata.
 const _seeTs=c=>{if(c&&_iN(c.ts)&&_fin(c.ts))state._lastTs=_max(state._lastTs,c.ts)};
-const _idMeta=id=>_idOK(id)&&id&&id!=='__proto__'&&id!=='constructor'&&id!=='prototype';
+const _idMeta=id=>_idOK(id)&&id&&!_badK(id);
 const _existClock=w=>{
   let ac=w&&validClock(w._add)?w._add:null;
   if(w)for(const k of _ok(w))if(k[0]!=='_'&&validClock(w[k])&&(!ac||clockNewer(w[k],ac)))ac=w[k];
@@ -1472,7 +1473,7 @@ function _adoptWc(id,wc){
   if(!_idMeta(id)||!wc||!_iO(wc))return false;
   let dirty=false;
   for(const k of _ok(wc)){
-    if(k==='_del'||k==='__proto__'||k==='constructor'||k==='prototype'||!validClock(wc[k]))continue;
+    if(k==='_del'||_badK(k)||!validClock(wc[k]))continue;
     _seeTs(wc[k]);
     if(k==='_add'){if(_existMark(id,wc[k]))dirty=true;continue}
     const w=_wc()[id]||(_wc()[id]={});
@@ -8616,7 +8617,7 @@ const Net={
       // shape (render NaN / drawPen crash / id-ind
       // id/type are never mergeable; pollution key
       const v=op.shape[k];
-      if(v===_ud||k==='id'||k==='type'||k[0]==='_'||k==='__proto__'||k==='constructor'||k==='prototype'||!validPatch({[k]:v}))continue;
+      if(v===_ud||k==='id'||k==='type'||k[0]==='_'||_badK(k)||!validPatch({[k]:v}))continue;
       const lc=lw[k];
       if(!lc||clockNewer(rc,lc)){ex[k]=v;lw[k]=clone(rc);dirty=true;if(k==='dataUrl')duNew=true;}
     }
@@ -9076,7 +9077,7 @@ const Persist={
         _vp().x=+dv.x;_vp().y=+dv.y;_vp().zoom=clampZoom(+dv.zoom);
       }
       _docN(d);
-      if(d.wc&&_iO(d.wc))for(const k in d.wc){const m=d.wc[k];if(_iO(m))for(const p in m)if(validClock(m[p]))(state.wclock[k]=state.wclock[k]||{})[p]=m[p]}   // ADR-0460
+      if(dwc)for(const k in dwc){const m=dwc[k];if(_idMeta(k)&&m&&_iO(m)){const w=_wc()[k]&&_iO(_wc()[k])?_wc()[k]:_wc()[k]={};for(const p in m)if(!_badK(p)&&validClock(m[p]))w[p]=m[p]}}   // ADR-0460
       if(validClock(d.rep))state._lastRep=d.rep;if(_iN(d.nts)&&_fin(d.nts))_nameTs=d.nts;if(_idOK(d.ntp))_namePeer=d.ntp;   // ADR-0695/0699/0701/0780
       state.lastSaveAt=d.savedAt||0;
       _sz();

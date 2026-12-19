@@ -257,7 +257,7 @@ const checks = [
 ["del redo re-derives connClears (ADR-0758)", html.includes("this._remoteDelConnFix(op);if(fx)for(const p of fx)_oa(byId(p.id),p.patch)")],
 ["add/addMany undo clears gap-bound conns (ADR-0759)", html.includes("this._remoteDelConnFix({op:'del',shapes:[op.shape]})")&&html.includes("this._remoteDelConnFix({op:'del',shapes:op.shapes})")],
 ["connClears skip locked survivors (ADR-0760)", html.includes("filter(id=>!(byId(id)||{}).locked)")&&html.includes("delIds.has(sh.a)&&!(byId(sh.a)||{}).locked")],
-  ["addMany validates the wc clock snapshot (ADR-0726)", html.includes("op.wc==null||wcOk(op.wc)") && html.includes("const wcOk=m=>_iO(m)")],
+  ["addMany validates the wc clock snapshot (ADR-0726)", html.includes("op.wc==null||wcOk(op.wc)") && html.includes("const wcOk=m=>m&&_iO(m)") && html.includes("_idMeta(k)&&m[k]")],
   ["_recordCommitted sets _lastRep for local 'replace' (ADR-0616)", html.includes("if(op.op==='replace'){state._lastRep=op.clock")],
   ["snapshot carries rep marker + stale-snapshot skip (ADR-0617)", html.includes("rep:state._lastRep") && html.includes("clockNewer(state._lastRep,msg.rep))break;")],
   ["snapshot docName is LWW-gated via (ts,writer) order (ADR-0618/0699)", html.includes("nameTs:_nameTs,namePeer:_namePeer") && html.includes("_nameWin(msg.nameTs,_iS(msg.namePeer)?msg.namePeer:'')")],
@@ -1269,7 +1269,7 @@ const checks = [
   ['peer bye drops presence immediately — no 15s ghost (ADR-0457)', html.includes("case 'bye':{") && html.includes("if(pk&&_pr().delete(pk)){_ivO()")],
   ['room switch sends bye + clears BC peers (ADR-0458)', html.includes("this._send(_mk('bye'));this.bc.close()") && html.includes("if(!_sw(id,'rtc:'))_pr().delete(id)")],
   ['peer id carries a per-boot incarnation nonce (ADR-0459)', html.includes("peerId:PEER_ID+'.'+_s0(uid(),6)") && html.includes("_sO().clear();_cT(this._snapT)")],
-  ['wclock ships inside the IDB doc record (ADR-0460)', html.includes('wc:_wc()') && html.includes("validClock(m[p]))(state.wclock[k]")],
+  ['wclock ships inside the IDB doc record (ADR-0460)', html.includes('wc:_wc()') && html.includes("if(_idMeta(k)&&m&&_iO(m))") && html.includes("validClock(m[p]))w[p]=m[p]")],
   ['peer join/leave is SR-announced via _pCt delta (ADR-0463)', html.includes('Net._pCt') && html.includes("'peerJoined'") && html.includes("'peerLeft'")],
   ['room switch resets img transfer state (ADR-0464)', html.includes('this._imgSent.clear();this._imgChunks.clear();this._imgOuts.length=0')],
   ['snapshot responder = lowest non-asker peer (ADR-0465)', html.includes('this._loResp(msg.peer)') && html.includes('k!==pk&&k<_pi()')],
@@ -12482,6 +12482,82 @@ try {
     console.log('  ✓ Persist.load warns only when corrupt saved shapes are dropped (ADR-0798, 11 asserts)');
   }
 
+  // wave 175 negative-first: a persisted wclock is also intake data. One
+  // structured-clone/JSON `__proto__` key must neither mutate Object.prototype
+  // nor become a prototype on an individual clock record; an inherited key such
+  // as `toString` must not write through to the shared Object.prototype method.
+  // Valid clock entries around the corrupt ones must survive. (P-13: one
+  // corrupt value must not silently become different live state.)
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();state.pages=null;state.curPg=null;
+    const origDbWc=Persist.db,fakeDbWc=makeFakeIdb();
+    fakeDbWc._stores.set('docs',new Map());fakeDbWc._stores.set('imgs',new Map());
+    Persist.db=fakeDbWc;
+    let outerPoisoned,outerProto,victimProto,victimX,sharedToStringStroke;
+    try{
+      const good=Shape.make('rect',{x:5,y:5,w:20,h:20});
+      const wcJson='{"__proto__":{"x":{"peer":"evil","seq":1,"ts":1}},'+
+        '"constructor":{"stroke":{"peer":"evil","seq":2,"ts":2}},'+
+        '"prototype":{"stroke":{"peer":"evil","seq":3,"ts":3}},'+
+        '"toString":{"stroke":{"peer":"peerT","seq":3,"ts":12}},'+
+        '"good":{"stroke":{"peer":"peerT","seq":1,"ts":10}},"nullEntry":null,'+
+        '"victim":{"__proto__":{"peer":"evil","seq":4,"ts":4,"x":{"peer":"evil","seq":5,"ts":5}},'+
+        '"constructor":{"peer":"evil","seq":6,"ts":6},"prototype":{"peer":"evil","seq":7,"ts":7},'+
+        '"stroke":{"peer":"peerT","seq":2,"ts":11}}}';
+      fakeDbWc._stores.get('docs').set(DOC_KEY,JSON.parse(JSON.stringify({
+        v:_codeVer,shapes:[good],wc:JSON.parse(wcJson),viewport:{x:0,y:0,zoom:1},docName:'wc',savedAt:1
+      })));
+      await Persist.load();
+      outerPoisoned=Object.prototype.x;
+      outerProto=Object.getPrototypeOf(state.wclock);
+      victimProto=state.wclock.victim&&Object.getPrototypeOf(state.wclock.victim);
+      victimX=state.wclock.victim&&state.wclock.victim.x;
+      sharedToStringStroke=Object.prototype.toString.stroke;
+      delete Object.prototype.x;delete Object.prototype.toString.stroke;
+      const badKeys=['__proto__','constructor','prototype'];
+      assert.strictEqual(outerPoisoned,undefined,'persisted wc outer __proto__ must not pollute Object.prototype');
+      assert.strictEqual(outerProto,Object.prototype,'persisted wc outer __proto__ must not replace the wclock prototype');
+      assert.deepStrictEqual(Object.keys(state.wclock).filter(k=>badKeys.includes(k)),[],'persisted wc drops dangerous outer clock ids');
+      assert.strictEqual(state.wclock.good.stroke.peer,'peerT','persisted wc keeps the valid clock entry');
+      assert.ok(!Object.keys(state.wclock).includes('nullEntry'),'persisted wc does not materialize a null clock entry');
+      assert.strictEqual(state.wclock.victim.stroke.peer,'peerT','persisted wc keeps valid properties beside corrupt ones');
+      assert.deepStrictEqual(Object.keys(state.wclock.victim).filter(k=>badKeys.includes(k)),[],'persisted wc drops dangerous inner clock property keys');
+      assert.strictEqual(victimX,undefined,'persisted wc inner __proto__ must not expose inherited clock fields');
+      assert.strictEqual(victimProto,Object.prototype,'persisted wc inner __proto__ must not replace a clock record prototype');
+      assert.strictEqual(sharedToStringStroke,undefined,'persisted wc inherited key toString must not mutate the shared Object.prototype method');
+      assert.strictEqual(state.wclock.toString.stroke.peer,'peerT','persisted wc still keeps a legitimate clock whose id collides with an inherited Object key');
+    }finally{delete Object.prototype.x;delete Object.prototype.toString.stroke;Persist.db=origDbWc;state.shapes=[];_invalidateGrid();state.wclock={};}
+    console.log('  ✓ Persist.load drops prototype-pollution keys from persisted wclock while keeping valid clocks (wave 175, 11 asserts)');
+  }
+
+  // The same wclock shape arrives on the wire (addMany.wc and replace.afterWc).
+  // This is the current-writer path that can place a dangerous key into the
+  // durable record above, so the intake schema rejects the same key classes.
+  {
+    state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+    const r=Shape.make('rect',{x:0,y:0,w:10,h:10});
+    const c=JSON.stringify({peer:'evil',seq:1,ts:1});
+    const mk=wc=>({op:'addMany',shapes:[r],wc,clock:{peer:'evil',seq:9,ts:9}});
+    const outerBad=[];
+    for(const k of ['__proto__','constructor','prototype'])outerBad.push(validRemotePayload(mk(JSON.parse('{"'+k+'":{"x":'+c+'}}'))));
+    assert.deepStrictEqual(outerBad,[false,false,false],'wire wc rejects dangerous outer clock ids');
+    const innerBad=JSON.parse('{"victim":{"__proto__":'+c+',"constructor":'+c+',"prototype":'+c+'}}');
+    assert.strictEqual(validRemotePayload(mk(innerBad)),false,'wire wc rejects dangerous inner clock property keys');
+    let nullValid=null,nullErr=null;
+    try{nullValid=validRemotePayload(mk({a:null}))}catch(e){nullErr=e}
+    assert.strictEqual(nullErr,null,'wire wc null entry is rejected without throwing');
+    assert.strictEqual(nullValid,false,'wire wc rejects a null clock entry');
+    const badIds=['','x'.repeat(65)].map(id=>validRemotePayload(mk(Object.fromEntries([[id,{stroke:JSON.parse(c)}]]))));
+    assert.deepStrictEqual(badIds,[false,false],'wire wc rejects empty and overlong clock ids');
+    const goodWc={good:{stroke:{peer:'peerT',seq:1,ts:10}}};
+    assert.strictEqual(validRemotePayload(mk(goodWc)),true,'wire wc keeps a valid clock map');
+    Store.applyRemote({op:'addMany',shapes:[r],wc:goodWc,clock:{peer:'peerT',seq:20,ts:20}});
+    assert.strictEqual(Object.getPrototypeOf(state.wclock),Object.prototype,'wire wc application leaves the wclock prototype intact');
+    assert.strictEqual(state.wclock.good.stroke.peer,'peerT','wire wc application adopts the valid clock entry');
+    state.shapes=[];_invalidateGrid();state.wclock={};state.selection=new Set();
+    console.log('  ✓ wire wclock maps reject prototype keys/null without rejecting valid clocks (wave 175, 8 asserts)');
+  }
+
   // wave5-board6 probe: autosave failure visibility. Two failure classes matter:
   // (1) an opened db whose write transaction aborts (quota/disk), and (2) IndexedDB
   // being unavailable at boot (blocked/private storage). The first already toasts;
@@ -15509,7 +15585,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2076; // prev 2074 + 2 PNG scene CRC validation asserts
+  pass += 2095; // prev 2076 + 19 persisted/wire wclock key-validation intake asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
