@@ -12280,6 +12280,35 @@ try {
       }finally{UI.toast=_otRb;Persist.db=origDb2}
       console.log('  ✓ restoreBackup warns when corrupt backup entries are dropped (ADR-0797, 7 asserts)');
     }
+
+    {
+      state.shapes=[];_invalidateGrid();state.history=[];state.histIdx=-1;state.seq=0;state.seenOps=new Set();state.wclock={};state.selection=new Set();
+      const origDb3=Persist.db;
+      const fakeDb3=makeFakeIdb();
+      Persist.db=fakeDb3;
+      const toasts=[];const _otNull=UI.toast;UI.toast=(m,k)=>{toasts.push([k,m])};
+      try{
+        const rect=Shape.make('rect',{x:5,y:5,w:20,h:20});
+        const dataUrl='data:image/png;base64,'+'A'.repeat(160);
+        const img=Shape.make('image',{x:40,y:40,w:30,h:30,dataUrl});
+        await Persist.saveBackup([rect,img],{x:0,y:0,zoom:1},'Null Backup');
+        const rec=fakeDb3._stores.get('docs').get('main:prev');
+        assert.strictEqual(rec.shapes[1].img!=null&&rec.shapes[1].dataUrl==null,true,
+          'null-restore setup: the image is stored as a blob ref, exercising reattachment');
+        rec.shapes.unshift(null);
+        assert.strictEqual(rec.shapes.includes(null),true,'null-restore setup: backup really contains a null entry');
+        assert.strictEqual(await Persist.restoreBackup(),true,'null-entry backup restore is accepted');
+        assert.deepStrictEqual(state.shapes.map(s=>s.id),[rect.id,img.id],
+          'null-entry backup restore keeps every valid shape and drops only null');
+        assert.strictEqual(state.shapes[1].dataUrl,dataUrl,'null-safe scan still reattaches image bytes before validation');
+        assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'null-entry backup restore warns about the dropped entry');
+        assert.strictEqual(toasts[0][1],_getT().importDropped,'null-entry backup restore uses the importDropped warning');
+        assert.deepStrictEqual((fakeDb3._stores.get('docs').get('main')?.shapes||[]).map(s=>s.id),[rect.id,img.id],
+          'restored valid shapes are durable even though the backup itself was corrupt');
+        assert.strictEqual(await Persist.checkBackup(),false,'successful corrupt-backup restore consumes the backup slot');
+      }finally{UI.toast=_otNull;Persist.db=origDb3}
+      console.log('  ✓ restoreBackup survives null entries, reattaches images, warns, and saves durably (9 asserts)');
+    }
   }
 
   // v1.7.52b (ADR-0004): saveBackup must no-op on an empty shape list — nothing was at risk
@@ -15585,7 +15614,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2095; // prev 2076 + 19 persisted/wire wclock key-validation intake asserts
+  pass += 2104; // prev 2095 + 9 corrupt-backup null-entry restore asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);

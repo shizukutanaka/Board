@@ -9024,7 +9024,7 @@ const Persist={
       for(const[k,d]of puts)imgs.put(d,k);
       // GC: drop blobs neither the live doc nor th
       const live=_sT(slim.filter(s=>s.img).map(s=>s.img));
-      if(prev&&_iA(prev.shapes))for(const s of prev.shapes)if(s.img)live.add(s.img);
+      if(prev&&_iA(prev.shapes))for(const s of prev.shapes)if(s&&s.img)live.add(s.img);
       for(const k of stored.keys())if(!live.has(k))imgs.delete(k);
       docs.put({
         v:V,
@@ -9126,7 +9126,7 @@ const Persist={
     try{
       const tx=_trx(this.db,DB_STORE,_RO),rq=_oS(tx,DB_STORE).get(DOC_KEY+':prev'),d=await reqDone(rq);
       let shapes=d&&_iA(d.shapes)?d.shapes:[];
-      if(shapes.some(s=>s.img)){
+      if(shapes.some(s=>s&&s.img)){
         const tx2=_trx(this.db,[DB_IMG_STORE],_RO),kv=await reqDone(tx2.objectStore(DB_IMG_STORE).getAll()),ks=await reqDone(tx2.objectStore(DB_IMG_STORE).getAllKeys());
         shapes=_imgAttach(shapes,new Map(ks.map((k,i)=>[k,kv[i]])));
       }
