@@ -824,7 +824,7 @@ const checks = [
   ['share-link import counts dropped invalid shapes and warns', html.includes("const valid=data.shapes.filter(validShape);\n      const dropped=_ln(data.shapes)-_ln(valid);") && html.includes("if(dropped)_wT('importDropped');else _oT('imported');")],
   ['i18n has importDropped ja+en', html.includes("importDropped:'⚠ 一部の図形は壊れていたため取り込めませんでした'") && html.includes("importDropped:'⚠ Some shapes were invalid and were not imported'")],
   // ADR-0797: backup restore + foreign-format conversion surface validity loss
-  ['conversion helpers retain dropped-shape counts', (html.match(/return _validDrop\(shapes\)/g)||[]).length===3 && html.includes('o._d=_ln(a)-_ln(o)')],
+  ['conversion helpers retain dropped-shape counts', (html.match(/return _validDrop\(shapes\)/g)||[]).length===1 && (html.match(/return _validDrop\(shapes,cd\)/g)||[]).length===2 && html.includes('o._d=_ln(a)-_ln(o)+(n|0)')],
   ['svg/excalidraw/drawio imports warn on conversion validity drops', html.includes("_dT(shapes._d,'svgImported')") && html.includes("_dT(shapes._d,'excImported')") && html.includes("_dT(shapes._d+pd,'dioImported')")],
   ['restoreBackup counts dropped invalid entries and warns', html.includes('const dropped=_ln(shapes)-(shapes=shapes.filter(validShape)).length;') && html.includes("_dT(dropped,'backupRestored')")],
   ['multi-page/compressed drawio aggregates conversion and page loss', html.includes('sh?pgDrop+=sh._d||0:pd++') && html.includes("_dT(pgDrop+pd,'dioImported')") && html.includes('wp,pd+_ln(xs)-_ln(ok))')],
@@ -935,7 +935,7 @@ const checks = [
   ['drawio edge opacity export (ADR-0262)', html.includes('_rnd(_oP(s)*100)')],
   ['drawio rotation= ↔ s.rotate on vertices (ADR-0261)', html.includes("rotation='+_rnd(_rt(s))")&&html.includes("+sty.rotation)s.rotate")],
   ['drawio flipH/flipV ↔ s.flip bitmask (ADR-0260)', html.includes("r+='flipH=1;'")&&html.includes("sty.flipH==='1'")],
-  ['drawio shape=image round-trips s.dataUrl (ADR-0259)', html.includes("sty+='shape=image;'")&&html.includes("sty+='image='+_du(s)")&&html.includes("_s0(_im[1],IMG_DATAURL_MAX)")],
+  ['drawio shape=image round-trips s.dataUrl (ADR-0259)', html.includes("sty+='shape=image;'")&&html.includes("sty+='image='+_du(s)")&&html.includes("dataUrl:_im[1]")&&!html.includes("_s0(_im[1],IMG_DATAURL_MAX)")],
   ['excalidraw export embeds viewport in appState (ADR-0257)', html.includes("scrollX:-_vp().x,scrollY:-_vp().y,zoom:{value:_vp().zoom}")],
   ['excalidraw import adopts appState viewport+grid (ADR-0409)', html.includes("if(_vpNull){try{const ap=_JP(txt).appState;")&&html.includes("if('gridSize' in ap)state.showGrid=ap.gridSize!=null")],
   ['drawio import restores grid flag (ADR-0409)', html.includes("g:+_ga(m,'grid')===1")&&html.includes("if(_dioVp.g!=null)state.showGrid=_dioVp.g")],
@@ -978,7 +978,7 @@ const checks = [
   ['clipboard mxfile XML routes to drawio import (ADR-0232)', html.includes('<mxfile[')&&html.includes('importDrawioText(s,wp)')],
   ['arrowhead cycle includes none (ADR-0233)', html.includes("['arrow','dot','bar','open','none']")],
   ['excalidraw label → bLabel container text round-trip (ADR-0234)', html.includes('{bLabel:1}')&&html.includes('e.bLabel){p.label=')],
-  ['SVG import reads <image href=data:> (ADR-0235)', html.includes("tag==='image'")&&html.includes('dataUrl:_s0(href')],
+  ['SVG import reads <image href=data:> (ADR-0235)', html.includes("tag==='image'")&&html.includes('dataUrl:href')&&!html.includes('_s0(href,IMG_DATAURL_MAX)')],
   ['editor textarea routes Cmd-B/I/U/X to toggleTextFlag (ADR-0236)', html.includes("fl={b:'bold',i:'italic',u:'under'}[mk]")&&html.includes('toggleTextFlag(fl)')],
   ['label input routes Cmd-B/I/U/X to toggleTextFlag (ADR-0237)', html.includes("fl2={b:'bold',i:'italic',u:'under'}[mk2]")],
   ['drawio verticalAlign round-trips s.valign (ADR-0238)', html.includes('sty.verticalAlign')&&html.includes("'verticalAlign='+s.valign")],
@@ -12501,6 +12501,22 @@ try {
       assert.ok(state.wclock[tombShape.id]&&state.wclock[tombShape.id]._del,'startup load retains the shadowing tombstone');
       assert.deepStrictEqual(toasts,[],'tombstone-shadowed startup load stays silent');
 
+      resetLoadState();toasts.length=0;
+      const dataUrl='data:image/png;base64,'+'A'.repeat(160);
+      const img=Shape.make('image',{x:40,y:40,w:30,h:30,dataUrl});
+      const slim={...img,img:'null-load-blob'};delete slim.dataUrl;
+      fakeDb._stores.get('imgs').set(slim.img,dataUrl);
+      put(base({shapes:[null,good,slim]}));
+      assert.strictEqual(docs.get(DOC_KEY).shapes.includes(null),true,'null-load setup: startup record really contains a null entry');
+      await Persist.load();
+      assert.deepStrictEqual(state.shapes.map(s=>s.id),[good.id,img.id],
+        'null-entry startup load keeps every valid shape and drops only null');
+      assert.strictEqual(state.shapes[1].dataUrl,dataUrl,'null-safe startup scan still reattaches image bytes before validation');
+      assert.ok(!state.shapes[1].img,'startup image reattachment drops the internal img ref');
+      assert.deepStrictEqual(toasts.map(x=>x[0]),['warn'],'null-entry startup load warns about the dropped entry');
+      assert.strictEqual(toasts[0][1],_getT().importDropped,'null-entry startup load uses the importDropped warning');
+      assert.strictEqual(state.docName,'load','null-entry startup load completes document metadata restoration');
+
       resetLoadState();
       put(base({shapes:[good,bad]}));
       UI.toast=()=>{throw new Error('toast unavailable')};
@@ -12508,7 +12524,7 @@ try {
       assert.deepStrictEqual(state.shapes.map(s=>s.id),[good.id],'startup load completes even when the warning notification fails');
       assert.strictEqual(state.docName,'load','startup load finishes the document metadata handoff after notification failure');
     }finally{UI.toast=_otLoad;Persist.db=origDb;resetLoadState();}
-    console.log('  ✓ Persist.load warns only when corrupt saved shapes are dropped (ADR-0798, 11 asserts)');
+    console.log('  ✓ Persist.load warns only when corrupt saved shapes are dropped (ADR-0798, 18 asserts)');
   }
 
   // wave 175 negative-first: a persisted wclock is also intake data. One
@@ -13354,14 +13370,33 @@ try {
      assert.ok(xml7.includes('gridSize="20"'),'gridSize matches GRID_SIZE (ADR-0359)');}
      assert.ok(boardToDrawio([{id:'y',type:'rect',x:0,y:0,w:1,h:1,stroke:'#000',fill:null,size:2,opacity:1}]).indexOf('visible="0"')<0,'visible shape carries no visible attr');}
 
-    // wave5 regression: foreign-format image intake uses the same 16,000,000-char
-    // ceiling validShape enforces, so the imported shape is acceptable to sync/load.
+    // P-13 probe: an over-cap foreign image must not become a silently truncated
+    // different image. Keep the conversion survivor, count the image as dropped,
+    // and let the shared validShape boundary reject the untruncated oversized bytes.
     {const prefix='data:image/png;base64,';
      const oversized=prefix+'A'.repeat(16_000_100-prefix.length);
-     const foreign=excToShapes(JSON.stringify({type:'excalidraw',elements:[{type:'image',x:0,y:0,width:10,height:10,fileId:'big'}],files:{big:{dataURL:oversized}}}));
-     const im=foreign.find(s=>s.type==='image');
-     assert.ok(im&&validShape(im),'an oversized excalidraw image is normalized into a validShape-acceptable image');
-     assert.ok(im.dataUrl.length<=16_000_000,'foreign image dataUrl is bounded by the shared 16M cap');}
+     const foreign=excToShapes(JSON.stringify({type:'excalidraw',elements:[
+       {type:'image',x:0,y:0,width:10,height:10,fileId:'big'},
+       {type:'rectangle',x:0,y:20,width:40,height:30}
+     ],files:{big:{dataURL:oversized}}}));
+     assert.ok(!foreign.some(s=>s.type==='image'),'an over-cap excalidraw image is not adopted as a truncated image');
+     assert.strictEqual(foreign.length,1,'the valid excalidraw survivor around an over-cap image still imports');
+     assert.strictEqual(foreign._d,1,'the over-cap excalidraw image is counted as a conversion drop');
+     assert.ok(!foreign.some(s=>typeof s.dataUrl==='string'&&s.dataUrl.length===16_000_000),'no excalidraw image is silently replaced by its 16M prefix');}
+
+    // P-13 probe: an over-cap foreign stroke must not become a shorter but
+    // valid-looking stroke. The conversion drops that element, keeps survivors,
+    // and counts the loss for the warning path.
+    {const mkPts=n=>Array.from({length:n},(_,i)=>[i,0]);
+     const overExc=excToShapes(JSON.stringify({type:'excalidraw',elements:[
+       {type:'freedraw',x:0,y:0,points:mkPts(10_001)},
+       {type:'rectangle',x:0,y:20,width:40,height:30}
+     ]}));
+     assert.ok(!overExc.some(s=>s.type==='pen'),'an over-cap excalidraw freedraw is not adopted as a truncated pen');
+     assert.strictEqual(overExc.length,1,'the valid excalidraw survivor around an over-cap stroke still imports');
+     assert.strictEqual(overExc._d,1,'the over-cap excalidraw stroke is counted as a conversion drop');
+     const edgeExc=excToShapes(JSON.stringify({type:'excalidraw',elements:[{type:'freedraw',x:0,y:0,points:mkPts(10_000)}]}));
+     assert.ok(edgeExc.some(s=>s.type==='pen'&&s.pts.length===10_000)&&edgeExc._d===0,'an exactly-10,000-point excalidraw freedraw stays accepted');}
 
     // wave5-board3 regression: JSON numbers like 1e999 parse to Infinity. Foreign-format
     // conversion is an intake boundary, so non-finite geometry must be dropped before commit.
@@ -14964,6 +14999,34 @@ try {
         assert.ok(!extShapes.some(s=>typeof s.dataUrl==='string'&&/^https?:/.test(s.dataUrl)),'a drawio external image URL is not adopted as dataUrl');
         const inlineXml=dioImgHead+'<mxCell id="imOK" value="" style="shape=image;image=data:image/png;base64,AAAA;" vertex="1" parent="1">'+dioGeo+dioImgTail;
         assert.ok(drawioToShapes(inlineXml).some(s=>s.type==='image'&&validShape(s)),'an inline data:image drawio image still imports as a valid image shape');
+        // P-13 probe: the same over-cap image invariant across the two XML
+        // conversion paths — never a valid-looking truncated prefix.
+        {const prefix='data:image/png;base64,',over=prefix+'A'.repeat(16_000_100-prefix.length);
+         const overDioXml=dioImgHead+'<mxCell id="imBig" value="" style="shape=image;image='+over+';" vertex="1" parent="1">'+dioGeo+
+           '<mxCell id="okBig" value="" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="200" y="10" width="40" height="30" as="geometry"/></mxCell>'+dioImgTail;
+         const overDio=drawioToShapes(overDioXml);
+         assert.ok(!overDio.some(s=>s.type==='image'),'an over-cap drawio image is not adopted as a truncated image');
+         assert.strictEqual(overDio.length,1,'the valid drawio survivor around an over-cap image still converts');
+         assert.strictEqual(overDio._d,1,'the over-cap drawio image is counted as a conversion drop');
+         const overSvg=svgToShapes('<svg viewBox="0 0 100 100"><image href="'+over+'" x="0" y="0" width="10" height="10"/><rect x="0" y="60" width="40" height="30"/></svg>');
+         assert.ok(!overSvg.some(s=>s.type==='image'),'an over-cap SVG image is not adopted as a truncated image');
+         assert.strictEqual(overSvg.length,1,'the valid SVG survivor around an over-cap image still converts');
+         assert.strictEqual(overSvg._d,1,'the over-cap SVG image is counted as a conversion drop');
+         // P-13 probe: SVG point caps must reject the offending element rather
+         // than keep a valid-looking truncated prefix of its geometry.
+         const polyPts=Array.from({length:2001},(_,i)=>i+',0').join(' ');
+         const overPoly=svgToShapes('<svg viewBox="0 0 100 100"><polyline points="'+polyPts+'"/><rect x="0" y="60" width="40" height="30"/></svg>');
+         assert.ok(!overPoly.some(s=>s.type==='pen'),'an over-cap SVG polyline is not adopted as a truncated pen');
+         assert.strictEqual(overPoly.length,1,'the valid SVG survivor around an over-cap polyline still converts');
+         assert.strictEqual(overPoly._d,1,'the over-cap SVG polyline is counted as a conversion drop');
+         const pathD='M0 0 '+Array.from({length:2000},(_,i)=>'L'+(i+1)+' 0').join(' ');
+         const overPath=svgToShapes('<svg viewBox="0 0 100 100"><path d="'+pathD+'"/><rect x="0" y="60" width="40" height="30"/></svg>');
+         assert.ok(!overPath.some(s=>s.type==='pen'),'an over-cap SVG path is not adopted as a truncated pen');
+         assert.strictEqual(overPath.length,1,'the valid SVG survivor around an over-cap path still converts');
+         assert.strictEqual(overPath._d,1,'the over-cap SVG path is counted as a conversion drop');
+         const edgePts=Array.from({length:2000},(_,i)=>i+',0').join(' ');
+         const edgePoly=svgToShapes('<svg viewBox="0 0 100 100"><polyline points="'+edgePts+'"/></svg>');
+         assert.ok(edgePoly.some(s=>s.type==='pen'&&s.pts.length===2000)&&edgePoly._d===0,'an exactly-2,000-point SVG polyline stays accepted');}
         // wave5-board3 regression: numeric overflow in foreign XML is dropped at conversion.
         const overflowGeo='<mxCell id="ovf" value="bad" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="1e999" height="50" as="geometry"/></mxCell>'+
           '<mxCell id="fin" value="ok" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="0" y="100" width="40" height="30" as="geometry"/></mxCell>';
@@ -15614,7 +15677,7 @@ try {
   // Math.abs(...) checks) — that +1 was carried forward through every subsequent
   // cumulative total below. Corrected here by -1; all deltas above this line describe
   // what was added at the time and are otherwise left as historical record.
-  pass += 2104; // prev 2095 + 9 corrupt-backup null-entry restore asserts
+  pass += 2130; // prev 2104 + 7 startup-load null-entry asserts + 8 foreign over-cap image no-truncation asserts + 11 foreign over-cap stroke no-truncation asserts
 
 } catch (err) {
   console.log('  ✗ behavioural tests crashed:', err.stack||err.message);
