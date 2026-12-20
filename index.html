@@ -1380,7 +1380,7 @@ function validShape(s){
   if(_pn(s))return _ptsOK(s.pts)&&_ln(s.pts)>0;
   return true;
 }
-function _validDrop(a){const o=a.filter(validShape);o._d=_ln(a)-_ln(o);return o}
+function _validDrop(a,n){const o=a.filter(validShape);o._d=_ln(a)-_ln(o)+(n|0);return o}
 // Validate a REMOTE op's payload before _apply. See docs/architecture.md.
 const _CC_KEYS=_sT(['a','aF','b','bF','x1','y1','x2','y2']);   // ADR-0377
 const _ccOk=q=>q&&_iO(q)&&!_iA(q)&&_ok(q).every(k=>_CC_KEYS.has(k))&&validPatch(q);
@@ -7217,7 +7217,7 @@ function drawioToShapes(txt,xmeta){
     else if(('text' in sty||sty.text===1)&&!w&&!ht)s=_smk('text',{x,y,w:120,h:24,text:_su(lbl,2000)});
     else s=_smk('rect',{x,y,w:w||120,h:ht||80,label:_su(lbl,240)});
     {const _im=(sty.shape==='image')?(_ga(c,'style')||'').match(/image=(data:image\/[^;]*;base64,[^;]*)/):null;   // ADR-0259/0379: inline image bytes only — external/non-image URLs are not valid image shapes
-     if(_im)s=_smk('image',{x,y,w:w||120,h:ht||80,dataUrl:_s0(_im[1],IMG_DATAURL_MAX),label:_su(lbl,240)})   // ADR-0353
+     if(_im)s=_smk('image',{x,y,w:w||120,h:ht||80,dataUrl:_im[1],label:_su(lbl,240)})   // ADR-0353
     }
     if(sty.rounded==='1'&&_hb(s))s.r=8;
     if(sty.fillColor)s.fill=sty.fillColor==='none'?'none':sty.fillColor;   // ADR-0288
@@ -7548,7 +7548,8 @@ function _svgPathPts(d,m){
   if(!toks)return pts;
   let i=0,cmd='',x=0,y=0,x0=0,y0=0;
   const num=()=>{if(i<_ln(toks)&&!/[a-zA-Z]/.test(toks[i]))return+toks[i++];return NaN};
-  const push=(px,py)=>{if(_ln(pts)<SVG_MAX_PTS&&_fin(px)&&_fin(py))_pu(pts,[px,py]);};
+  let over=0;
+  const push=(px,py)=>{if(_fin(px)&&_fin(py))_ln(pts)<SVG_MAX_PTS?_pu(pts,[px,py]):over=1};
   const cubic=(x1,y1,x2,y2,ex,ey)=>{const sx=x,sy=y;
     for(let s=1;s<=10;s++){const t=s/10,u=1-t;
       push(u*u*u*sx+3*u*u*t*x1+3*u*t*t*x2+t*t*t*ex,u*u*u*sy+3*u*u*t*y1+3*u*t*t*y2+t*t*t*ey)}
@@ -7576,7 +7577,7 @@ function _svgPathPts(d,m){
   }
   // transform all points once at the end — che
   for(let k=0;k<_ln(pts);k++)pts[k]=[pts[k][0]*m[0]+pts[k][1]*m[2]+m[4],pts[k][0]*m[1]+pts[k][1]*m[3]+m[5]];
-  return pts;
+  return over?null:pts;
 }
 function svgToShapes(txt){
   if(typeof DOMParser===_un||!_iS(txt))return null;
@@ -7595,7 +7596,7 @@ function svgToShapes(txt){
   const w0=vbOn?vb[2]:_pF(_ga(root,'width'))||800;
   const sc=_min(1,800/w0);
   const base=_svgMMul([sc,0,0,sc,0,0],[1,0,0,1,vbOn?-vb[0]:0,vbOn?-vb[1]:0]);
-  const shapes=[];
+  const shapes=[];let cd=0;
   const visit=(el,m)=>{
     if(_ln(shapes)>=SVG_MAX_ELEMS)return;
     const m2=_svgMMul(m,_svgMOf(_ga(el,'transform')));
@@ -7617,14 +7618,17 @@ function svgToShapes(txt){
       if(_hp(b.x-a.x,b.y-a.y)>0.5)s=_smk('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y});
     }else if(tag==='polyline'||tag==='polygon'){
       const nums=_trm(_ga(el,'points')||'').split(/[\s,]+/).map(Number);
-      const pts=[];
-      for(let i=0;i+1<_ln(nums)&&_ln(pts)<SVG_MAX_PTS;i+=2)
-        if(_fin(nums[i])&&_fin(nums[i+1]))_pu(pts,_svgMPt(m2,nums[i],nums[i+1]));
-      if(tag==='polygon'&&_ln(pts)>1)_pu(pts,pts[0]);
-      if(_ln(pts)>1)s=_smk('pen',{pts:pts.map(p=>[p.x,p.y])});
+      if(_ln(nums)>SVG_MAX_PTS*2)cd++;
+      else{
+        const pts=[];
+        for(let i=0;i+1<_ln(nums);i+=2)if(_fin(nums[i])&&_fin(nums[i+1]))_pu(pts,_svgMPt(m2,nums[i],nums[i+1]));
+        if(tag==='polygon'&&_ln(pts)>1)_pu(pts,pts[0]);
+        if(_ln(pts)>1)s=_smk('pen',{pts:pts.map(p=>[p.x,p.y])});
+      }
     }else if(tag==='path'){
       const pts=_svgPathPts(_ga(el,'d'),m2);
-      if(_ln(pts)>1)s=_smk('pen',{pts});
+      if(pts===null)cd++;
+      else if(_ln(pts)>1)s=_smk('pen',{pts});
     }else if(tag==='image'){
       // ADR-0235: <image href=data:...> — round-trips our own SVG exports.
       // Only inline data: URIs are accepted (the mapping is the sanitizer);
@@ -7633,7 +7637,7 @@ function svgToShapes(txt){
       const w=+_ga(el,'width')||0,ht=+_ga(el,'height')||0;
       if(/^data:image\//.test(href)&&w>0&&ht>0){
         const a=_svgMPt(m2,+_ga(el,'x')||0,+_ga(el,'y')||0);
-        s=_smk('image',{x:a.x,y:a.y,w:w,h:ht,dataUrl:_s0(href,IMG_DATAURL_MAX)});
+        s=_smk('image',{x:a.x,y:a.y,w:w,h:ht,dataUrl:href});
       }
     }else if(tag==='text'){
       const content=_trm((el.textContent||'').replace(/\s+/g,' '));
@@ -7647,7 +7651,7 @@ function svgToShapes(txt){
     for(const c of el.children)visit(c,m2);
   };
   visit(root,base);
-  return _validDrop(shapes);
+  return _validDrop(shapes,cd);
 }
 function importSvgText(txt,wp){
   let shapes=null;try{shapes=svgToShapes(txt)}catch(_){shapes=null}
@@ -7675,7 +7679,7 @@ function excToShapes(txt){
   let d;
   try{d=_JP(txt)}catch(_){return null}
   if(!d||d.type!=='excalidraw'||!_iA(d.elements))return null;
-  const shapes=[],_excBnd=[],idOf=_mP();   // ADR-0223: bindings resolve post-walk
+  const shapes=[],_excBnd=[],idOf=_mP();let cd=0;   // ADR-0223: bindings resolve post-walk
   const _excTxt=_mP();                     // ADR-0225: container text → parent
   const _excTxtE=_mP();                    // ADR-0234: sid → source element (bLabel marker)
   const st=e=>{
@@ -7716,11 +7720,9 @@ function excToShapes(txt){
       }
       case'freedraw':case'line':case'arrow':{
         const raw=_iA(e.points)?e.points:[];
+        if(_ln(raw)>EXC_MAX_PTS){cd++;break}
         const pts=[];
-        for(const p of raw){
-          if(_ln(pts)>=EXC_MAX_PTS)break;
-          if(_iA(p)&&_fin(p[0])&&_fin(p[1]))_pu(pts,[e.x+p[0],e.y+p[1]]);
-        }
+        for(const p of raw)if(_iA(p)&&_fin(p[0])&&_fin(p[1]))_pu(pts,[e.x+p[0],e.y+p[1]]);
         if(_ln(pts)<2)break;
         if(e.type==='freedraw'){if(_iA(e.pressures))pts.forEach((p,i)=>{if(_fin(e.pressures[i]))p[2]=+e.pressures[i].toFixed(3)});s=_smk('pen',{pts});break}   // ADR-0268
         // ADR-0097: multi-segment line/arrow stays a real connector — a
@@ -7739,7 +7741,7 @@ function excToShapes(txt){
       case'image':{   // ADR-0231: files-map lookup restores image bytes + flip
         const f=d.files&&e.fileId?d.files[e.fileId]:null;
         if(!f||!_iS(f.dataURL)||!/^data:image\//.test(f.dataURL))break;
-        s=_smk('image',{x:e.x,y:e.y,w:W||80,h:H||80,dataUrl:_s0(f.dataURL,IMG_DATAURL_MAX)});
+        s=_smk('image',{x:e.x,y:e.y,w:W||80,h:H||80,dataUrl:f.dataURL});
         break;}
       default:break;   // unknown — skip
     }
@@ -7799,7 +7801,7 @@ function excToShapes(txt){
     if(a&&sb&&_fin(sb.focus))s.aF={fx:_c01((sb.focus+1)/2),fy:0.5};   // ADR-0296
     if(b&&eb&&_fin(eb.focus))s.bF={fx:_c01((eb.focus+1)/2),fy:0.5};   // ADR-0296
   }
-  return _validDrop(shapes);
+  return _validDrop(shapes,cd);
 }
 function importExcText(txt,wp){
   let shapes=null;try{shapes=excToShapes(txt)}catch(_){shapes=null}
@@ -9060,7 +9062,7 @@ const Persist={
       // ADR-0031: v2 records store image bytes in
       // them BEFORE validation so image shapes loo
       let shapes=d.shapes;
-      if(shapes.some(s=>s.img)){
+      if(shapes.some(s=>s&&s.img)){
         const kv=await reqDone(_oS(tx,DB_IMG_STORE).getAll());
         const ks=await reqDone(_oS(tx,DB_IMG_STORE).getAllKeys());
         shapes=_imgAttach(shapes,new Map(ks.map((k,i)=>[k,kv[i]])));
