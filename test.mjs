@@ -2257,6 +2257,31 @@ try {
     assert.strictEqual(state._lastRep,state.history[state.history.length-1].clock,'sender stamps same marker');
     console.log('  ✓ clear rides the wire as empty replace, sender/receiver marker parity (ADR-0626)');
   }
+  // Peer image chunks must pass the same dataUrl check as inline patches.
+  {
+    state.shapes.length=0;Net._imgPending.clear();Net._imgIn.clear();Net._imgInB=0;
+    const key='peer-image';
+    const pending=Shape.make('image',{x:0,y:0,w:10,h:10,img:key});
+    const evicted=Shape.make('image',{x:10,y:0,w:10,h:10,img:key});
+    state.shapes.push(Net._attachShape(pending),evicted);_invalidateGrid();
+    const send=(data,seq=0,n=1)=>Net._onRecv({k:'img',key,peer:'peerZ',seq,n,data},true);
+    send('https://example.com/x.png');
+    send('data:text/',0,2);
+    send('plain,not-an-image',1,2);
+    for(const shape of [pending,evicted]){
+      assert.strictEqual(shape.dataUrl,undefined,'invalid blob cannot set a shape dataUrl');
+      assert.strictEqual(shape.img,key,'image reference survives rejection');
+    }
+    assert.strictEqual(Net._imgPending.get(pending.id),key,'pending reference preserved');
+    assert.ok(!Net._imgChunks.has(key),'rejected assembly discarded');
+    assert.ok(!Net._imgIn.has(key),'invalid data never cached for later shapes');
+    assert.strictEqual(Net._imgInB,0,'rejected data does not count toward cache size');
+    send('data:im',0,2);
+    send('age/png;base64,QQ==',1,2);
+    assert.strictEqual(pending.dataUrl,'data:image/png;base64,QQ==','valid retry resolves pending shape');
+    assert.strictEqual(evicted.dataUrl,pending.dataUrl,'valid retry resolves evicted shape');
+    console.log('  ✓ ピアの外部 URL と画像以外のデータを破棄し、正常な再送を受理');
+  }
   // ADR-0629: a parked shape evicted from _imgPending still resolves when the
   // blob arrives — the fallback sweeps the board for s.img===key.
   {
@@ -4595,8 +4620,8 @@ try {
     const miss={op:'add',shape:{id:'zz',type:'image',img:'kX',x:0,y:0,w:1,h:1}};
     Net._attachOp(miss);
     assert.ok(Net._imgPending.get('zz')==='kX','missing blob parks');
-    Net._onRecv({k:'img',key:'kX',seq:0,n:1,data:'DATA'},false);
-    assert.ok(Net._imgIn.get('kX')==='DATA','chunk reassembles into _imgIn');
+    Net._onRecv({k:'img',key:'kX',seq:0,n:1,data:big},false);
+    assert.ok(Net._imgIn.get('kX')===big,'chunk reassembles into _imgIn');
     assert.ok(!Net._imgPending.has('zz'),'pending drained on blob arrival');
     console.log('  ✓ wire image refs: slim/dedup/re-emit/attach/pending (7 asserts)');
     // ADR-0379: an oversized msg.data must be rejected before buffering —
@@ -4726,27 +4751,27 @@ try {
       // the received-blob store is capped (refs re-resolve on the next snapshot).
       Net._imgChunks.clear();
       for(let i=0;i<64;i++)Net._onRecv({k:'img',peer:'P1',key:'k'+i,seq:0,n:2,data:'a'},true);
-      Net._onRecv({k:'img',peer:'P1',key:'zz',seq:0,n:1,data:'z'},true);
+      Net._onRecv({k:'img',peer:'P1',key:'zz',seq:0,n:1,data:big},true);
       assert.ok(!Net._imgChunks.has('k0')&&Net._imgChunks.has('k63'),'oldest stalled img key evicted');
-      assert.strictEqual(Net._imgIn.get('zz'),'z','completed img blob stored');
+      assert.strictEqual(Net._imgIn.get('zz'),big,'completed img blob stored');
       // ADR-0454: same restart rule as _fragIn — a stale partial under a different
       // chunk count must not block the fresh stream for that key.
       Net._imgChunks.clear();
       Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:3,data:'a'},true);
       assert.ok(Net._imgChunks.get('kk').g===1,'partial img assembly parked');
-      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:1,data:'q'},true);
-      assert.strictEqual(Net._imgIn.get('kk'),'q','img n-mismatch restarts and completes');
+      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:1,data:big},true);
+      assert.strictEqual(Net._imgIn.get('kk'),big,'img n-mismatch restarts and completes');
       // ADR-0563: same-src img stream restart (seq 0) must not splice old+new
       Net._imgChunks.clear();Net._imgIn.clear();
-      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:2,data:'OL'},true);
-      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:2,data:'NE'},true);
-      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:1,n:2,data:'W!'},true);
-      assert.strictEqual(Net._imgIn.get('kk'),'NEW!','img seq 0 restarts a stale assembly');
+      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:2,data:'data:image/png;base64,QQ'},true);
+      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:0,n:2,data:'data:image/png;base64,Qg'},true);
+      Net._onRecv({k:'img',peer:'P1',key:'kk',seq:1,n:2,data:'=='},true);
+      assert.strictEqual(Net._imgIn.get('kk'),'data:image/png;base64,Qg==','img seq 0 restarts a stale assembly');
       Net._imgIn.clear();
       for(let i=0;i<258;i++)Net._imgIn.set('b'+i,'d');
       assert.ok(Net._imgIn.size>=256,'pre-cap store setup');
-      Net._onRecv({k:'img',peer:'P1',key:'new1',seq:0,n:1,data:'q'},true);
-      assert.strictEqual(Net._imgIn.get('new1'),'q','imgIn accepts new blob under cap');
+      Net._onRecv({k:'img',peer:'P1',key:'new1',seq:0,n:1,data:big},true);
+      assert.strictEqual(Net._imgIn.get('new1'),big,'imgIn accepts new blob under cap');
       assert.ok(Net._imgIn.size<=258,'imgIn stays bounded');
       console.log('  ✓ ADR-0443..0449: undo-wire + del slim + purge + frag restart + img bounds (27 asserts)');
     }
